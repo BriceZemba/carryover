@@ -1,0 +1,25 @@
+[project]
+name = "carryover"
+version = "0.1.0"
+description = "Scout the players, not the roster: which VALORANT habits follow a player to a new team, measured on real team changes."
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "zstandard>=0.22; python_version < '3.14'",
+    "pandas>=2.2",
+    "pyarrow>=15",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

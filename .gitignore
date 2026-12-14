@@ -1,0 +1,36 @@
+# GRID hackathon data: licensed for the hackathon only, must never be committed.
+stl-hackathon-2026-grid-starter/
+*.zst
+*.jsonl
+*.parquet
+*.sqlite
+*.sqlite3
+*.duckdb
+*.duckdb.wal
+# Local caches and extracts built from the data
+cache/
+data_local/
+# Copies of the official metadata tables
+meta/
+series.csv
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Secrets
+.env
+
+# JetBrains: share run configurations only; everything else in .idea is personal
+.idea/*
+!.idea/runConfigurations/
+
+# OS
+.DS_Store
+Thumbs.db
