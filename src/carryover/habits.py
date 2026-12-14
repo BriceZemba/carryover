@@ -161,7 +161,11 @@ def defense_zones(map_name: str) -> np.ndarray:
 
 
 def zone_label(map_name: str, zone: int) -> str:
+    from . import maps
+
     centre = defense_zones(map_name)[zone]
+    if maps.known(map_name):
+        return f"near {maps.callout(map_name, float(centre[0]), float(centre[1]))}"
     sites = plant_sites().get(map_name)
     if sites is None:
         return f"zone {zone + 1}"

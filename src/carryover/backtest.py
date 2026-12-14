@@ -22,7 +22,7 @@ import pandas as pd
 
 from . import config, habits, utility
 from .moves import moves
-from .scout import _same, shown
+from .scout import _league, _same, shown
 
 MIN_ROUNDS = 20
 OUT = config.REPO_ROOT / "eval" / "report_backtest.md"
@@ -70,13 +70,17 @@ def run() -> pd.DataFrame:
             if not agents:
                 continue
             p_casts, p_pr = utility.scope(map_name, players=c["players"], before=c["start"])
-            l_casts, l_pr = utility.scope(map_name, before=c["start"])
-            l_pr = l_pr[l_pr.agent.isin(agents)]
-            l_casts = l_casts[l_casts.agent.isin(agents)]
-            P = shown(_restrict(utility.spots(p_casts, p_pr), agents)) if len(p_casts) else []
-            L = shown(utility.spots(l_casts, l_pr)) if len(l_casts) else []
+            # (b) per-agent analysis: both reports for the agents the team then played (known only afterwards)
+            P_all = shown(utility.spots(p_casts, p_pr)) if len(p_casts) else []
+            P = _restrict(P_all, agents)
+            L = _league(map_name, agents, c["start"], exclude_players=c["players"])
             A = shown(actual)
             hit = lambda x, pool: any(_same(x, y) for y in pool)  # noqa: E731
+            # (a) the report exactly as a coach would see it before the first match: the players' set-ups on
+            # every agent they played, plus the league standards for those agents; no hindsight
+            LX = _league(map_name, {x.agent for x in P_all}, c["start"], exclude_players=c["players"]) if P_all else []
+            X = P_all + [x for x in LX if not hit(x, P_all)]
+            x_own = [x for x in P_all if not hit(x, LX)]
             p_only = [x for x in P if not hit(x, L)]          # what scouting the players adds
             a_not_l = [x for x in A if not hit(x, L)]         # team spots the league report misses
             covered = {x.agent for x in P}
@@ -94,6 +98,8 @@ def run() -> pd.DataFrame:
                 "players_n": len(P), "players_used": sum(hit(x, actual) for x in P),
                 "added_n": len(p_only), "added_used": sum(hit(x, actual) for x in p_only),
                 "missed_by_league": len(a_not_l), "missed_found": sum(hit(x, P) for x in a_not_l),
+                "x_recall": sum(hit(x, X) for x in A), "x_n": len(X), "x_used": sum(hit(x, actual) for x in X),
+                "x_own_n": len(x_own), "x_own_used": sum(hit(x, actual) for x in x_own),
             })
     df = pd.DataFrame(rows)
     df.to_parquet(config.CACHE_DIR / habits.DERIVED / "report_backtest.parquet", index=False)
@@ -120,9 +126,26 @@ def write(df: pd.DataFrame) -> str:
         f"In {(df.history_rounds == 0).sum()} of them the players had no defense rounds on that map before the change.",
         "",
         "Main spots: the team's defensive set-up spots after the change (top 4 per agent, used in at least 15% of rounds). "
-        "A spot counts as predicted when a report showed the same ability within 6 m. "
-        "League report: the same method on every team in the league before the change, for the agents the team played. "
-        "Player report: the five players' own history, any team. Pooled over cases, Wilson 95% intervals.",
+        "A spot counts as predicted when a report showed the same ability within 6 m. A shown spot counts as used when "
+        "the team then cast the same ability within 6 m in at least 2 defense rounds. League standards are built from "
+        "every other player in the league before the change (the five players excluded), as in the report. "
+        "Pooled over cases, Wilson 95% intervals.",
+        "",
+        "## The report as a coach sees it before the first match",
+        "",
+        "The five players' set-ups on every agent they played before, plus the league standards for those agents. "
+        "Nothing here uses what the team did afterwards.",
+        "",
+        "| Question | Answer |",
+        "|---|---|",
+        f"| Main spots the report showed | {rate(s.x_recall, s.main)} |",
+        f"| Report spots the team then used | {rate(s.x_used, s.x_n)} |",
+        f"| 'Their own' spots (no league standard within 6 m) the team then used | {rate(s.x_own_used, s.x_own_n)} |",
+        "",
+        "## Per agent: once the team's agents are known",
+        "",
+        "Both reports restricted to the agents the team then played, as a coach can do after seeing one match. "
+        "Player report: the five players' own history, any team.",
         "",
         "| Question | Answer |",
         "|---|---|",

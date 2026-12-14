@@ -25,6 +25,7 @@ ROLES = {
     "fade": "Initiator", "gekko": "Initiator", "tejo": "Initiator",
     "brimstone": "Controller", "omen": "Controller", "viper": "Controller",
     "astra": "Controller", "harbor": "Controller", "clove": "Controller",
+    "miks": "Controller",  # agent 30, March 2026
     "cypher": "Sentinel", "killjoy": "Sentinel", "sage": "Sentinel", "chamber": "Sentinel",
     "deadlock": "Sentinel", "vyse": "Sentinel", "veto": "Sentinel",
 }

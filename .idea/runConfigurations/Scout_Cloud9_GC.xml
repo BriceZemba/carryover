@@ -15,7 +15,7 @@
     <option name="RUN_TOOL" value="" />
     <option name="RUN_AS_SCRIPT" value="false" />
     <option name="SCRIPT_NAME" value="carryover.scout" />
-    <option name="PARAMETERS" value="--players 174466,yunie,gia,leelee,marceline --map lotus --before 2026-07-13 --check-team &quot;Cloud9 GC&quot;" />
+    <option name="PARAMETERS" value="--players 174466,yunie,gia,leelee,marceline --map lotus --before 2026-07-13 --check-team &quot;Cloud9 GC&quot; --agents fade,neon,omen,viper,vyse" />
     <option name="SHOW_COMMAND_LINE" value="false" />
     <option name="EMULATE_TERMINAL" value="false" />
     <option name="MODULE_MODE" value="true" />

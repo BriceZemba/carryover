@@ -13,6 +13,17 @@ import sys
 from . import habits
 from .moves import ROLES, moves
 
+# Which measured habit each row of the comparison belongs to (see eval/results.md).
+TRUST_KEY = {"H1": "H1 main role", "H2": "H2 agent", "H3": "H3 defensive zone", "H5": "H5 Operator at end of buy phase"}
+
+
+def _trust() -> dict[str, str]:
+    try:
+        from .evaluate import badges
+        return {k: badges()[v]["text"] for k, v in TRUST_KEY.items()}
+    except (FileNotFoundError, KeyError):
+        return {}
+
 
 def _fmt(h: habits.Habit | None) -> str:
     if h is None:
@@ -29,9 +40,14 @@ def print_move(m) -> None:
     )
     rows = habits.compare(m)
     width = max(len(r.habit) for r in rows)
-    print(f"\n  {'habit':<{width}}  {'before':<42} {'after':<42} verdict")
+    print(f"\n  {'habit':<{width}}  {'before':<34} {'after':<34} verdict")
     for r in rows:
-        print(f"  {r.habit:<{width}}  {_fmt(r.before):<42} {_fmt(r.after):<42} {r.verdict}")
+        print(f"  {r.habit:<{width}}  {_fmt(r.before):<34} {_fmt(r.after):<34} {r.verdict}")
+    trust = _trust()
+    if trust:
+        print("\n  How far each kind of habit can be trusted after a move (2026 moves, held out):")
+        for key, text in trust.items():
+            print(f"    {TRUST_KEY[key]:<34} {text}")
 
     # The league prior: what a coach would guess about defensive zones without scouting.
     role = rows and next((r.before.value for r in rows if r.habit == "H1 main role" and r.before), None)

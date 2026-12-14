@@ -36,7 +36,7 @@ import pandas as pd
 from . import config, habits
 from .moves import MIN_SERIES, ROLES, moves, stints
 
-ALPHAS = (1, 2, 5, 10, 20, 50, 100, 200)   # candidate smoothing strengths, tuned on 2025
+ALPHAS = (5, 10, 20, 50, 100, 200, 500, 1000, 2000)   # candidate smoothing strengths, tuned on 2025
 RESULTS = config.REPO_ROOT / "eval" / "results.md"
 HABITS = {
     "H1 main role": ("rounds", "role", ()),
@@ -91,11 +91,12 @@ class Tables:
     """Per-round tables loaded once, with league counts for the priors."""
 
     def __init__(self) -> None:
-        pr = habits.player_rounds().copy()
+        pr = habits.player_rounds()
+        pr = pr[pr.agent != ""].copy()  # 46 series have rounds with no agent recorded
         pr["role"] = pr.agent.map(lambda a: ROLES.get(a, "unknown"))
         pr["operator"] = np.where(pr["primary"] == "operator", "Operator", "no Operator")
         fc = habits.first_contacts()
-        fc = fc[fc.side == "defender"].dropna(subset=["x", "y"]).copy()
+        fc = fc[(fc.side == "defender") & (fc.agent != "")].dropna(subset=["x", "y"]).copy()
         fc["role"] = fc.agent.map(lambda a: ROLES.get(a, "unknown"))
         fc["zone"] = -1
         for m, idx in fc.groupby("map").groups.items():

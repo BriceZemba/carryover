@@ -91,6 +91,58 @@ def floor_plan(map_name: str) -> pd.DataFrame:
     return fp[fp["map"] == map_name]
 
 
+def floor_mask(map_name: str, min_count: int = 3) -> np.ndarray:
+    """Walkable area as a clean boolean grid (GRID x GRID, indexed [j, i]): stray cells dropped, small gaps closed."""
+    from scipy import ndimage
+
+    fp = floor_plan(map_name)
+    fp = fp[fp.n >= min_count]
+    m = np.zeros((GRID, GRID), dtype=bool)
+    m[fp.j.to_numpy(), fp.i.to_numpy()] = True
+    m = ndimage.binary_closing(m, structure=np.ones((3, 3)), iterations=1)
+    lab, n = ndimage.label(m)
+    if n:
+        sizes = ndimage.sum(m, lab, range(1, n + 1))
+        m = np.isin(lab, 1 + np.flatnonzero(sizes >= 40))
+    holes = ndimage.binary_fill_holes(m) & ~m
+    lab, n = ndimage.label(holes)
+    if n:
+        sizes = ndimage.sum(holes, lab, range(1, n + 1))
+        m |= np.isin(lab, 1 + np.flatnonzero(sizes < 6))
+    return m
+
+
+def floor_png(map_name: str, fill: str, edge: str, scale: int = 8) -> tuple[bytes, tuple[int, int, int, int]]:
+    """Floor plan as a smooth PNG (transparent background) and its bounding box in grid cells (x, y, w, h)."""
+    import io
+
+    from PIL import Image
+    from scipy import ndimage
+
+    m = floor_mask(map_name)
+    js, is_ = np.nonzero(m)
+    pad = 4
+    j0, j1 = max(js.min() - pad, 0), min(js.max() + pad + 1, GRID)
+    i0, i1 = max(is_.min() - pad, 0), min(is_.max() + pad + 1, GRID)
+    crop = m[j0:j1, i0:i1].astype(float)
+    big = ndimage.zoom(crop, scale, order=1)
+    big = ndimage.gaussian_filter(big, sigma=scale * 0.45)
+    inside = big > 0.5
+    rim = inside & ~ndimage.binary_erosion(inside, iterations=max(1, scale // 4))
+
+    def rgb(h: str) -> tuple[int, int, int]:
+        return tuple(int(h[k:k + 2], 16) for k in (1, 3, 5))
+
+    img = np.zeros(inside.shape + (4,), dtype=np.uint8)
+    img[inside] = (*rgb(fill), 255)
+    img[rim] = (*rgb(edge), 255)
+    out = Image.fromarray(img, "RGBA")
+    out = out.resize((out.width // 2, out.height // 2), Image.LANCZOS)  # anti-aliased edges
+    buf = io.BytesIO()
+    out.save(buf, format="PNG", optimize=True)
+    return buf.getvalue(), (int(i0), int(j0), int(i1 - i0), int(j1 - j0))
+
+
 if __name__ == "__main__":
     print(config.CACHE_DIR)
     for m in ("lotus", "haven"):
