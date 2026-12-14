@@ -11,6 +11,7 @@ Habits (see docs/EVAL_PLAN.md):
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
@@ -23,6 +24,7 @@ from . import config
 from .moves import ROLES, Move
 
 ZONES_PER_MAP = 6          # defensive contact zones, fitted per map on the whole league
+SETUP_ZONES_PER_MAP = 12   # buy-phase utility zones on defense, per map
 MIN_ROUNDS = 20            # below this, a habit is shown as "insufficient evidence"
 MIN_MAP_ROUNDS = 8         # per map, for H3
 SITE_RADIUS_CM = 1500      # a zone within 15 m of a plant site is named after it
@@ -45,8 +47,11 @@ def _derived_path(name: str):
 
 @lru_cache(maxsize=1)
 def player_rounds() -> pd.DataFrame:
-    cols = 'series_id, game_id, map, round, player_id, team_id, side, agent, "primary"'
-    return _con().sql(f"select {cols} from {_src('player_rounds')}").df()
+    path = _derived_path("player_rounds")
+    if not path.exists():
+        cols = 'series_id, game_id, map, round, player_id, team_id, side, agent, "primary"'
+        _con().sql(f"select {cols} from {_src('player_rounds')}").df().to_parquet(path, index=False)
+    return pd.read_parquet(path)
 
 
 @lru_cache(maxsize=1)
@@ -73,8 +78,32 @@ def first_contacts() -> pd.DataFrame:
 
 
 @lru_cache(maxsize=1)
-def plant_sites() -> dict[str, np.ndarray]:
-    """Plant-site centres per map, from where the spike was actually planted."""
+def setups() -> pd.DataFrame:
+    """Utility placed during the buy phase on defense (caster position from the 5 Hz supplement)."""
+    path = _derived_path("setups")
+    if not path.exists():
+        q = f"""
+        select c.series_id, c.game_id, c.round, c.player_id, c.ability, c.t, c.x, c.y,
+               pr.map, pr.side, pr.team_id, pr.agent
+          from {_src('casts')} c join {_src('player_rounds')} pr
+               using (series_id, game_id, round, player_id)
+         where c.t < 0 and pr.side = 'defender' and c.quality = 'ok'
+        """
+        _con().sql(q).df().to_parquet(path, index=False)
+    return pd.read_parquet(path)
+
+
+def _fit_setup_zones() -> dict[str, list]:
+    from sklearn.cluster import KMeans
+
+    zones = {}
+    for m, g in setups().dropna(subset=["x", "y"]).groupby("map"):
+        km = KMeans(n_clusters=SETUP_ZONES_PER_MAP, n_init=10, random_state=0).fit(g[["x", "y"]].to_numpy())
+        zones[m] = km.cluster_centers_.tolist()
+    return zones
+
+
+def _fit_plant_sites() -> dict[str, list]:
     from sklearn.cluster import KMeans
 
     q = f"""
@@ -89,19 +118,46 @@ def plant_sites() -> dict[str, np.ndarray]:
         km = KMeans(n_clusters=k, n_init=10, random_state=0).fit(g[["x", "y"]].to_numpy())
         # Order sites by plant count so the labels are stable from run to run.
         order = np.argsort(-np.bincount(km.labels_))
-        sites[m] = km.cluster_centers_[order]
+        sites[m] = km.cluster_centers_[order].tolist()
     return sites
+
+
+def _fit_defense_zones() -> dict[str, list]:
+    from sklearn.cluster import KMeans
+
+    fc = first_contacts()
+    d = fc[fc.side == "defender"].dropna(subset=["x", "y"])
+    zones = {}
+    for m, g in d.groupby("map"):
+        km = KMeans(n_clusters=ZONES_PER_MAP, n_init=10, random_state=0).fit(g[["x", "y"]].to_numpy())
+        zones[m] = km.cluster_centers_.tolist()
+    return zones
+
+
+@lru_cache(maxsize=1)
+def geometry() -> dict:
+    """League-wide plant sites and defensive zones per map, fitted once and kept in the cache."""
+    path = config.CACHE_DIR / DERIVED / "geometry.json"
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    geo = {
+        "plant_sites": _fit_plant_sites(),
+        "defense_zones": _fit_defense_zones(),
+        "setup_zones": _fit_setup_zones(),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(geo), encoding="utf-8")
+    return geo
+
+
+def plant_sites() -> dict[str, np.ndarray]:
+    return {m: np.array(c) for m, c in geometry()["plant_sites"].items()}
 
 
 @lru_cache(maxsize=None)
 def defense_zones(map_name: str) -> np.ndarray:
     """Zone centres for defensive first contacts on one map, fitted on the whole league."""
-    from sklearn.cluster import KMeans
-
-    fc = first_contacts()
-    pts = fc[(fc["map"] == map_name) & (fc.side == "defender")][["x", "y"]].dropna().to_numpy()
-    km = KMeans(n_clusters=ZONES_PER_MAP, n_init=10, random_state=0).fit(pts)
-    return km.cluster_centers_
+    return np.array(geometry()["defense_zones"][map_name])
 
 
 def zone_label(map_name: str, zone: int) -> str:
@@ -113,6 +169,11 @@ def zone_label(map_name: str, zone: int) -> str:
     near = int(np.argmin(d))
     where = f"at plant site {near + 1}" if d[near] < SITE_RADIUS_CM else f"{d[near] / 100:.0f} m from plant site {near + 1}"
     return f"zone {zone + 1} ({where})"
+
+
+def assign_setup_zone(map_name: str, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    c = np.array(geometry()["setup_zones"][map_name])
+    return np.argmin(np.hypot(x[:, None] - c[None, :, 0], y[:, None] - c[None, :, 1]), axis=1)
 
 
 def assign_zone(map_name: str, x: np.ndarray, y: np.ndarray) -> np.ndarray:
