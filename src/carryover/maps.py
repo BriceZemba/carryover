@@ -91,15 +91,20 @@ def floor_plan(map_name: str) -> pd.DataFrame:
     return fp[fp["map"] == map_name]
 
 
-def floor_mask(map_name: str, min_count: int = 3) -> np.ndarray:
-    """Walkable area as a clean boolean grid (GRID x GRID, indexed [j, i]): stray cells dropped, small gaps closed."""
+def floor_mask(map_name: str, min_count: int | None = None) -> np.ndarray:
+    """Walkable area as a clean boolean grid (GRID x GRID, indexed [j, i]): stray cells dropped, small gaps closed.
+
+    Maps with fewer positions on record keep every visited cell and close wider gaps, so their corridors stay whole."""
     from scipy import ndimage
 
     fp = floor_plan(map_name)
+    sparse = fp.n.sum() < 120_000
+    if min_count is None:
+        min_count = 1 if sparse else 3
     fp = fp[fp.n >= min_count]
     m = np.zeros((GRID, GRID), dtype=bool)
     m[fp.j.to_numpy(), fp.i.to_numpy()] = True
-    m = ndimage.binary_closing(m, structure=np.ones((3, 3)), iterations=1)
+    m = ndimage.binary_closing(m, structure=np.ones((3, 3)), iterations=2 if sparse else 1)
     lab, n = ndimage.label(m)
     if n:
         sizes = ndimage.sum(m, lab, range(1, n + 1))

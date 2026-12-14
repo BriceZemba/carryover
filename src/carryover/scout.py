@@ -246,9 +246,12 @@ def _markers(r: Report) -> str:
                     f'<text class="ringnum" x="{u:.1f}" y="{v + 1.25:.1f}">{it.n}</text>')
             dots = ""
         else:
+            # Spread of the set-up as one aggregate halo (75th percentile distance from its centre); individual
+            # casts are never drawn, so the page carries no per-round positions.
             pu, pv = _uv(r.map_name, s.points[:, 0], s.points[:, 1])
-            dots = "".join(f'<circle cx="{a:.1f}" cy="{b:.1f}" r="0.55"/>' for a, b in zip(pu, pv))
-            dots = f'<g class="casts" fill="{color}">{dots}</g>'
+            spread = float(np.percentile(np.hypot(np.asarray(pu, float) - tu, np.asarray(pv, float) - tv), 75))
+            dots = (f'<circle class="halo" cx="{tu:.1f}" cy="{tv:.1f}" r="{max(spread, MARKER_R * 0.6):.1f}" '
+                    f'fill="{color}" stroke="{color}"/>')
             body = (f'<circle class="disc{" std" if it.layer == "standard" else ""}" cx="{u:.1f}" cy="{v:.1f}" '
                     f'r="{MARKER_R:.1f}" fill="{color}"/>'
                     f'<text class="discnum" x="{u:.1f}" y="{v + 1.25:.1f}">{it.n}</text>')
@@ -320,12 +323,14 @@ CSS = """
 html { background:var(--bg); }
 body { margin:0; color:var(--text); font:14px/1.5 var(--font); font-feature-settings:"tnum" 1, "cv11" 1;
   -webkit-font-smoothing:antialiased; }
+.embedded .top { display:none; }
 .top { display:flex; align-items:center; justify-content:space-between; padding:14px 32px; border-bottom:1px solid var(--line); }
 .brand { font-weight:700; letter-spacing:.14em; font-size:12px; }
 .brand span { color:var(--text-3); font-weight:500; letter-spacing:.06em; margin-left:10px; }
 .chips { display:flex; gap:8px; }
 .chip { font-size:12px; color:var(--text-2); border:1px solid var(--line); border-radius:6px; padding:3px 10px; }
 main { max-width:1320px; margin:0 auto; padding:28px 32px 48px; }
+.embedded main { max-width:none; padding:8px 0 32px; }
 .kicker { color:var(--text-3); text-transform:uppercase; letter-spacing:.1em; font-size:11px; font-weight:600; }
 h1 { font-size:28px; line-height:1.2; margin:6px 0 4px; font-weight:650; letter-spacing:-.01em; }
 .subtitle { color:var(--text-2); margin:0 0 22px; }
@@ -359,7 +364,7 @@ svg { width:100%; height:auto; display:block; }
 .ring { fill:#17191c; fill-opacity:.55; stroke:#8a9099; stroke-width:.45; stroke-dasharray:1.1 .8; }
 .ringnum { font-size:3.2px; font-weight:600; fill:#a3a9b1; text-anchor:middle; pointer-events:none; }
 .leader { stroke:#a3a9b1; stroke-width:.25; } .anchor { fill:#a3a9b1; }
-.casts { opacity:.28; }
+.halo { fill-opacity:.13; stroke-opacity:.45; stroke-width:.35; stroke-dasharray:1 .8; }
 .spot { cursor:pointer; transition:opacity .15s; }
 .dim .spot:not(.hot) { opacity:.18; }
 .spot.hot .disc, .spot.hot .ring { stroke:#fff; stroke-width:.8; }
@@ -426,10 +431,12 @@ document.querySelectorAll('.toggle input').forEach(cb => cb.addEventListener('ch
 """
 
 
-def render(r: Report) -> str:
+def render(r: Report, floor_href: str | None = None, embedded: bool = False) -> str:
+    """One self-contained page; for the hosted site the floor plan is a shared file and the page header is left
+    to the coach page around it."""
     png, box = maps.floor_png(r.map_name, FLOOR, FLOOR_EDGE)
     x0, y0, w, h = box
-    img = base64.b64encode(png).decode()
+    href = floor_href or "data:image/png;base64," + base64.b64encode(png).decode()
     toggles = "".join(
         f'<label class="toggle"><input type="checkbox" checked data-cls="fam{i}">'
         f'<span class="dot" style="background:{COLORS[f]}"></span>{html.escape(f)}</label>'
@@ -449,7 +456,7 @@ def render(r: Report) -> str:
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(r.title)} · {r.map_name.title()} · Carryover</title><style>{CSS}</style></head>
-<body>
+<body{' class="embedded"' if embedded else ''}>
 <header class="top"><div class="brand">CARRYOVER<span>Scouting report</span></div>
 <div class="chips"><span class="chip">{r.map_name.title()}</span><span class="chip">Defense</span><span class="chip">Placeable utility</span></div></header>
 <main>
@@ -462,7 +469,7 @@ def render(r: Report) -> str:
   <section class="panel"><div class="panel-head"><span class="panel-title">{r.map_name.title()} · where the utility is set from</span>
     <div class="toggles">{toggles}</div></div>
     <div class="mapwrap"><svg viewBox="{x0} {y0} {w} {h}" role="img" aria-label="Defensive utility set-ups on {r.map_name.title()}">
-      <image href="data:image/png;base64,{img}" x="{x0}" y="{y0}" width="{w}" height="{h}"/>
+      <image href="{href}" x="{x0}" y="{y0}" width="{w}" height="{h}"/>
       <g>{_site_letters(r.map_name)}</g><g>{_callout_labels(r.map_name, box, _marker_positions(r)[1] if r.items else None)}</g><g>{_markers(r)}</g></svg></div></section>
   <section class="panel list"><div class="panel-head"><span class="panel-title">Set-ups by agent</span>
     <span class="sub">Share of the defense rounds in which the agent was played</span></div>{_rows(r)}</section>
@@ -540,13 +547,15 @@ def _lead(subject: str, map_name: str, items: list[Item]) -> tuple[str, str]:
     mine = [it.spot for it in items if it.layer != "league"]
     if not mine:
         return "No placeable utility set-up reached the threshold.", ""
-    top = max(mine, key=lambda s: (s.share, s.rounds))
+    # Rank by the lower end of the 95% interval of the share, so 3 of 5 rounds does not outrank 30 of 40.
+    top = max(mine, key=lambda s: (evaluate.wilson(s.rounds, s.of_rounds)[0], s.rounds))
     band, frac = top.timing
-    lead = (f"{subject} most often ({top.share:.0%}) sets {top.agent.title()}'s {top.label} at {top.callout} on "
-            f"{map_name.title()}: {top.rounds} of {top.of_rounds} defense rounds, {frac:.0%} of casts {PHRASE[band]}.")
+    lead = (f"{subject} sets {top.agent.title()}'s {top.label} at {top.callout} on {map_name.title()} in "
+            f"{top.share:.0%} of defense rounds with that agent ({top.rounds} of {top.of_rounds}), {frac:.0%} of casts "
+            f"{PHRASE[band]}.")
     own = [it.spot for it in items if it.layer == "own"]
     if own:
-        o = max(own, key=lambda s: (s.rounds, s.share))  # most rounds: the best-supported of their own
+        o = max(own, key=lambda s: (evaluate.wilson(s.rounds, s.of_rounds)[0], s.rounds))
         note = (f"Not a league standard: {o.label} ({o.agent.title()}) at {o.callout}, "
                 f"{o.rounds} of {o.of_rounds} rounds. {len(own)} of their {len(mine)} set-ups are their own.")
     else:
@@ -554,7 +563,8 @@ def _lead(subject: str, map_name: str, items: list[Item]) -> tuple[str, str]:
     return lead, note
 
 
-def team_report(team: str, map_name: str, before: str | None = None, after: str | None = None) -> Report:
+def team_report(team: str, map_name: str, before: str | None = None, after: str | None = None,
+                period: str = "from their matches on record") -> Report:
     teams = utility.team_names()
     team_id = _resolve(teams, team, "team")
     casts, pr = utility.scope(map_name, team_id=team_id, before=before, after=after)
@@ -566,7 +576,7 @@ def team_report(team: str, map_name: str, before: str | None = None, after: str 
     n_own = sum(it.layer == "own" for it in items)
     return Report(
         kicker="Opponent scouting", title=name,
-        subtitle=f"{map_name.title()}, defense side. Placeable utility from their matches together, {_span(pr)}.",
+        subtitle=f"{map_name.title()}, defense side. Placeable utility {period}, {_span(pr)}.",
         map_name=map_name, items=items, agents=_agents(pr, own),
         kpis=[(str(_rounds(pr)), "Defense rounds", f"{pr.series_id.nunique()} series"),
               (str(sum(it.layer != 'league' for it in items)), "Set-ups listed", "used in 15%+ of rounds"),
