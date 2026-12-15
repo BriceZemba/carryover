@@ -161,7 +161,7 @@ def _one(e: dict) -> tuple[dict, str | None]:
     if rep is None or not rep.items:
         return e, None
     e = {**e, "own": sum(it.layer == "own" for it in rep.items)}
-    return e, scout.render(rep, floor_href=f"../floors/{e['map']}.png", embedded=True)
+    return e, scout.render(rep, floor_href=f"../floors/{e['map']}.png", embedded=True, method_href="../method.html")
 
 
 def build(limit: int | None = None, resume: bool = False, workers: int = 1, fresh: bool = False) -> None:
@@ -199,6 +199,7 @@ def build(limit: int | None = None, resume: bool = False, workers: int = 1, fres
     done.sort(key=lambda e: order[e["slug"]])
     menu = _menu(done)
     (OUT / "index.html").write_text(index_page(menu), encoding="utf-8")
+    (OUT / "method.html").write_text(method_page(), encoding="utf-8")
     (OUT / "robots.txt").write_text("User-agent: *\nDisallow: /\n", encoding="utf-8")
     (OUT / "vercel.json").write_text(json.dumps({
         "headers": [{"source": "/(.*)", "headers": [{"key": "X-Robots-Tag", "value": "noindex, nofollow"}]}],
@@ -211,6 +212,46 @@ def index_page(menu: dict) -> str:
     return (INDEX.replace("__MENU__", json.dumps(menu, separators=(",", ":"))).replace("__BUILT__", html.escape(built))
             .replace("__FONTS__", scout.FONTS).replace("__THEMEHEAD__", scout.THEME_HEAD)
             .replace("__THEMETOGGLE__", scout.THEME_TOGGLE).replace("__THEMEJS__", scout.THEME_JS))
+
+
+
+def method_page() -> str:
+    """How the numbers are made: one page for the whole site, linked from the coach page and every report."""
+    notes = "".join(f"<li>{html.escape(n)}</li>" for n in scout.method_notes())
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>How the numbers are made · Carryover</title>{scout.THEME_HEAD}{scout.FONTS}<style>{scout.CSS}
+.doc {{ max-width:820px; }} .doc h2 {{ margin-top:40px; }} .doc p, .doc li {{ color:var(--ink-2); }}
+.doc ul {{ padding-left:20px; }} .doc li {{ margin:8px 0; }} .doc a {{ color:var(--ink); }}
+.back {{ display:inline-flex; align-items:center; min-height:44px; font-weight:500; color:var(--ink); }}
+</style></head>
+<body>
+<header class="top"><div class="brand">Carryover<span>VALORANT utility scouting</span></div>{scout.THEME_TOGGLE}</header>
+<main class="doc">
+<a class="back" href="./">&larr; Back to the coach page</a>
+<h1>How the numbers are made</h1>
+<p class="subtitle">The same method builds every report on this site. Each report lists the matches it rests on under
+"Data behind this page", and its own trust figures under "How far to trust it".</p>
+<h2>Data</h2>
+<p>Official GRID esports data provided for the Cloud9 x JetBrains hackathon: VCT Americas 2025, Masters Toronto 2025 and
+Game Changers 2025-2026. An established team is read from the matches of its current lineup (4 or more of its 5 players);
+a new roster from each player's matches on their previous teams, before the date the roster first played.</p>
+<h2>Set-ups, the league reference and the Operator</h2>
+<ul>{notes}</ul>
+<h2>Trust figures</h2>
+<p>Two measurements, both on the team changes of 2026. A held-out evaluation of those changes measures how much of a player's habit survives a move, against players who stayed. A backtest on the
+rosters reshuffled in 2026 rebuilds each roster's report from the players' history before its first match, then checks it
+against what the new team actually ran, on each side. The figures shown on a report are the ones that apply to it.</p>
+<h2>What is shown, and what is not</h2>
+<p>Only aggregates: a set-up is drawn as one marker with its spread, never as individual casts, and an Operator angle
+is drawn between two named locations. This demo is removed after the judging period.</p>
+<p>Carryover isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially
+involved in producing or managing Riot Games properties. Riot Games, VALORANT and all associated properties are trademarks
+or registered trademarks of Riot Games, Inc. Floor plans are drawn from player positions; no game art is used.</p>
+</main>
+<script>{scout.THEME_JS}</script>
+</body></html>"""
 
 
 INDEX = """<!DOCTYPE html>
@@ -322,7 +363,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
   <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Find a team or a player"
     aria-label="Find a team or a player" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list">
   <kbd aria-hidden="true">/</kbd><ul class="results" id="results" role="listbox" hidden></ul></div>
-<div class="tools">__THEMETOGGLE__<a href="#how">How the numbers are made</a></div></header>
+<div class="tools">__THEMETOGGLE__<a href="method.html">How the numbers are made</a></div></header>
 <section class="wrap intro">
   <h1>Where will they set up, and who holds the Operator?</h1>
   <p class="lede">Pick an opponent, a side and a map. For a team that changed players, the report is built from each
@@ -360,13 +401,8 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
 </section>
 <div class="wrap"><iframe id="report" title="Scouting report"></iframe></div>
 <footer id="how"><div class="wrap">
-  <p><b>How the numbers are made.</b> Official GRID esports data provided for the Cloud9 x JetBrains
-  hackathon (VCT Americas 2025, Masters Toronto 2025, Game Changers 2025-2026). A set-up groups casts of one placeable ability
-  within 3 m; shares are rounds with a cast out of the rounds on that side with that agent. The Operator section counts
-  rounds where a player held it at the end of the buy phase and groups its kills by the killer's position. Trust figures come
-  from a held-out evaluation of 2026 team changes and a backtest on the rosters reshuffled in 2026, run on each side. Counter
-  ideas are suggestions built from a set-up's numbers, not tested plays. Only aggregates are shown; this demo is removed after
-  the judging period.</p>
+  <p><b>How the numbers are made:</b> the data, the method and the trust figures are on their own page,
+  <a href="method.html">How the numbers are made</a>. Only aggregates are shown; this demo is removed after the judging period.</p>
   <p>Carryover isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially
   involved in producing or managing Riot Games properties. Riot Games, VALORANT and all associated properties are trademarks
   or registered trademarks of Riot Games, Inc. Floor plans are drawn from player positions; no game art is used.
@@ -427,12 +463,13 @@ function renderPickers() {
       : `Off: day-one view, every agent the players had played. On ${state.side}, ${t.day_one} came true: players often switch agents.`;
   }
 }
-function load() {
+function load(write = true) {
   renderPickers();
   const s = slug(); if (!s) return;
   const f = $("#report");
   if (!f.src.endsWith("r/" + s + ".html")) f.src = "r/" + s + ".html";
-  history.replaceState(null, "", "#" + s);
+  // The address changes only once the coach picks something (or arrived on a link to a report).
+  if (write) history.replaceState(null, "", "#" + s);
 }
 $("#report").addEventListener("load", e => {
   const frame = e.currentTarget, d = frame.contentDocument; if (!d) return;
@@ -441,7 +478,7 @@ $("#report").addEventListener("load", e => {
   if (window.carryoverTheme) window.carryoverTheme();
 });
 $("#copy").addEventListener("click", async e => {
-  const b = e.currentTarget, url = location.href;
+  const b = e.currentTarget, url = location.origin + location.pathname + "#" + slug();
   try { await navigator.clipboard.writeText(url); b.textContent = "Link copied"; }
   catch (err) { window.prompt("Copy this link:", url); }
   setTimeout(() => { b.textContent = "Copy link to this report"; }, 2000);
@@ -519,7 +556,7 @@ function fromSlug(s) {
 }
 state = fromSlug(location.hash.slice(1)) || fromSlug(MENU.case) || {mode:"roster", who:null, side:"defense", map:null, agents:true};
 if (!state.who) state.who = options()[0][0];
-load();
+load(Boolean(location.hash.slice(1)));
 </script>
 <script>__THEMEJS__</script>
 </body></html>

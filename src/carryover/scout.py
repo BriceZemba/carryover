@@ -306,18 +306,20 @@ ABILITY_COUNTER = {
                                "with utility before the entry."),
     ("defender", "turret"): ("a Turret", "It shoots the first player in its arc and tells Killjoy where the push is: "
                              "destroy it from outside its arc or blind it before the hit."),
-    ("defender", "nanoswarm"): ("a hidden Nanoswarm", "It is there to stop the plant: find and shoot it before planting, "
-                                "or plant away from it."),
-    ("defender", "razorvine"): ("a hidden Razorvine", "It slows and damages whoever walks in and breaks easily once seen: "
-                                "reveal it with utility or one player first, then shoot it out."),
+    ("defender", "nanoswarm"): ("a hidden Nanoswarm", "Killjoy sets it off to stop the plant or a push through there: "
+                                "find and shoot it before planting, or plant away from it."),
+    ("defender", "razorvine"): ("a hidden Razorvine", "It is near invisible until Vyse activates it, then slows and "
+                                "damages anyone moving through: spot it and shoot it out, or clear the spot with "
+                                "utility, before the team commits."),
     ("defender", "shear"): ("a Shear", "Its wall rises behind the first player through and cannot be destroyed: enter in "
                             "pairs, or trip it with one player before the rest commit."),
-    ("defender", "trademark"): ("a Trademark", "It slows whoever crosses and tells Chamber, often on the Operator nearby: "
-                                "shoot it before crossing."),
+    ("defender", "trademark"): ("a Trademark", "It slows whoever crosses and warns Chamber, who holds an angle nearby: "
+                                "shoot it before crossing. It switches off while Chamber is out of range, so a fake "
+                                "that pulls him away opens it."),
     ("defender", "sonic-sensor"): ("a Sonic Sensor", "It concusses on noise: walk past it, or shoot it before running "
                                    "or shooting near it."),
-    ("defender", "barrier-mesh"): ("a Barrier Mesh", "It walls the entry off: break it with damage or utility before the "
-                                   "hit, or hit another way while it stands."),
+    ("defender", "barrier-mesh"): ("a Barrier Mesh", "It walls the entry off: shoot the centre node to drop every wall "
+                                   "(a side node drops only its own), or hit another way while it stands."),
     ("defender", "crosscut"): ("Veto's Crosscut", "He can teleport back to it: expect him to reappear there after "
                                "contact, and check it before planting."),
     ("defender", "chokehold"): ("a Chokehold", "It holds whoever triggers it: find and shoot it before the entry."),
@@ -325,8 +327,9 @@ ABILITY_COUNTER = {
                                   "is lost."),
     ("defender", "barrier-orb"): ("a Barrier Orb wall", "It delays the push: break a section with damage, or hit "
                                   "another way while it stands."),
-    ("defender", "toxic-screen"): ("a Toxic Screen", "Viper raises it to cut the site in two: plan the crossing with "
-                                   "smokes or flashes, or hit where it does not reach."),
+    ("defender", "toxic-screen"): ("a Toxic Screen", "Viper raises it to cut the site in two, and crossing it applies "
+                                   "Decay: cross together behind your own smokes or flashes, or hit where it does not "
+                                   "reach."),
     ("attacker", "trapwire"): ("a Trapwire on their flank", "A rotation or a lurk through there gets called: shoot the "
                                "anchor first, or rotate another way."),
     ("attacker", "spycam"): ("a Spycam", "It gives them a read before they commit: shoot it as soon as it is seen."),
@@ -338,13 +341,14 @@ ABILITY_COUNTER = {
                              "through its arc."),
     ("attacker", "nanoswarm"): ("a Nanoswarm for the post-plant", "Expect it on the spike: find it or bait it before "
                                 "defusing."),
-    ("attacker", "razorvine"): ("a Razorvine for their hit or the post-plant", "Expect it on the retake path: reveal "
-                                "it and shoot it out first."),
+    ("attacker", "razorvine"): ("a Razorvine for their hit or the post-plant", "Vyse activates it as you retake "
+                                "through: spot it and shoot it out first, or retake from another side."),
     ("attacker", "shear"): ("a Shear on their flank", "It cuts a rotation in two: rotate as a pair, or another way."),
-    ("attacker", "trademark"): ("a Trademark on their flank", "Shoot it before rotating through, or Chamber knows."),
+    ("attacker", "trademark"): ("a Trademark on their flank", "Shoot it before rotating through, or it slows you and "
+                                "warns Chamber. It is off while he is far from it."),
     ("attacker", "sonic-sensor"): ("a Sonic Sensor on their flank", "Rotate past it quietly, or shoot it first."),
-    ("attacker", "barrier-mesh"): ("a Barrier Mesh", "It cuts a rotation or guards the plant: break it, or retake "
-                                   "from another side."),
+    ("attacker", "barrier-mesh"): ("a Barrier Mesh", "It cuts a rotation or guards the plant: shoot the centre node to "
+                                   "drop every wall, or retake from another side."),
     ("attacker", "crosscut"): ("Veto's Crosscut", "He can teleport back to it for a fast flank or rotation: watch it "
                                "when he disappears."),
     ("attacker", "chokehold"): ("a Chokehold on their flank or the retake path", "Find and shoot it before going "
@@ -388,9 +392,12 @@ TAG_HELP = {
 
 def _key() -> str:
     """What the three tags mean, above the list."""
-    return ('<div class="key"><span><span class="tag own">Their own</span> other teams rarely set it here: '
-            'prepare for it</span><span><span class="tag std">Standard</span> theirs, and usual across the league</span>'
-            '<span><span class="tag ref">League</span> usual elsewhere, not used by them</span></div>')
+    return (f'<div class="key"><span><span class="tag own" title="{TAG_HELP["own"]}">Their own</span> other teams '
+            'rarely set it here: prepare for it</span>'
+            f'<span><span class="tag std" title="{TAG_HELP["standard"]}">Standard</span> theirs, and usual across the '
+            'league</span>'
+            f'<span><span class="tag ref" title="{TAG_HELP["league"]}">League</span> usual elsewhere, not used by them'
+            '</span></div>')
 
 
 def _share_bar(s: Spot, layer: str) -> str:
@@ -656,6 +663,9 @@ svg { width:100%; height:auto; display:block; }
 .agent-name { font:600 16px var(--head); } .agent-meta { color:var(--ink-3); font-size:14px; text-align:right; }
 .figs b, .stat b, .frac { font-variant-numeric:tabular-nums; }
 .loc { color:var(--ink); font-weight:500; }
+.grid > .screen + .list { contain:size; align-self:stretch; overflow-y:auto; position:relative; scrollbar-gutter:stable; }
+.grid > .screen + .list::after { content:""; display:block; position:sticky; bottom:0; height:36px; margin-top:-36px;
+  background:linear-gradient(transparent, var(--bg)); pointer-events:none; }
 .row { display:grid; grid-template-columns:26px minmax(0,1fr) 108px 118px; gap:14px; align-items:center;
   padding:10px 18px; border-top:1px solid var(--steel-2); }
 .row:hover, .row.hot { background:var(--steel-2); }
@@ -690,7 +700,7 @@ h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; m
 .oprow.spot-row { grid-template-columns:30px minmax(0,1.2fr) minmax(0,1.6fr); }
 .opn { width:26px; height:22px; border-radius:4px; background:var(--ink); color:var(--bg); display:flex; align-items:center;
   justify-content:center; font-size:12px; font-weight:700; }
-.plain { color:var(--ink-2); max-width:75ch; margin:0; }
+.plain { color:var(--ink-2); max-width:75ch; margin:0; } .plain a { color:var(--ink); }
 .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:0 28px; }
 .stat { border-top:1px solid var(--line); padding:16px 0 8px; }
 .stat b { display:block; font:600 clamp(32px,3.6vw,44px)/1 var(--head); letter-spacing:-.02em; }
@@ -701,6 +711,7 @@ h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; m
   font-size:14px; max-width:300px; box-shadow:0 8px 24px rgba(0,0,0,.3); opacity:0; transition:opacity .1s; }
 .tip b { display:block; margin-bottom:2px; } .tip .m { color:#b9c1c9; }
 @media (max-width: 1000px) { .grid { grid-template-columns:minmax(0,1fr); } .screen { position:static; border-radius:0; }
+  .grid > .screen + .list { contain:none; overflow:visible; } .grid > .screen + .list::after { display:none; }
   .figs { grid-template-columns:repeat(2,minmax(0,1fr)); } .figs > div:nth-child(3) { border-left:0; padding-left:0; }
   .figs > div:nth-child(n+3) { border-top:1px solid var(--line); } }
 @media (max-width: 640px) { .row { grid-template-columns:26px minmax(0,1fr) 96px; } .row .when { display:none; }
@@ -745,6 +756,7 @@ h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; m
   .num { width:18px; height:18px; font-size:10px; } .tag { font-size:9.5px; padding:2px 5px; }
   .sub, .frac, .when { font-size:10px; } .counter { font-size:10px; }
   .oprow { padding:5px 12px; } .oprow.spot-row { grid-template-columns:26px minmax(0,1.2fr) minmax(0,1.6fr); }
+  .grid > .screen + .list { contain:none; overflow:visible; } .grid > .screen + .list::after { display:none; }
   .row, .oprow, .agent, .figs, .finding, .key { break-inside:avoid; }
   .printfoot { margin-top:10px; padding-top:5px; border-top:1px solid var(--line); color:#5b646d; font-size:9.5px; }
 }
@@ -788,6 +800,13 @@ document.querySelectorAll('.spot, .row').forEach(el => {
   el.addEventListener('mouseenter', () => hot(n, true));
   el.addEventListener('mouseleave', () => { hot(n, false); tip.style.opacity = 0; });
 });
+document.querySelectorAll('.spot').forEach(el => el.addEventListener('mouseenter', () => {
+  const row = document.querySelector('.list .row[data-n="' + el.dataset.n + '"]'), list = row && row.closest('.list');
+  if (!list || list.scrollHeight <= list.clientHeight + 1) return;
+  const top = row.offsetTop, bottom = top + row.offsetHeight;
+  if (top < list.scrollTop || bottom > list.scrollTop + list.clientHeight)
+    list.scrollTo({top: Math.max(top - list.clientHeight / 3, 0), behavior: 'smooth'});
+}));
 document.querySelectorAll('.spot').forEach(el => el.addEventListener('mousemove', e => {
   const d = tips[el.dataset.n];
   tip.innerHTML = '<b>' + d.t + '</b><div>' + d.l + '</div><div class="m">' + d.s + '</div><div class="m">' + d.w +
@@ -830,7 +849,7 @@ if (rows.length) applyFilters();
 """
 
 
-def render(r: Report, floor_href: str | None = None, embedded: bool = False) -> str:
+def render(r: Report, floor_href: str | None = None, embedded: bool = False, method_href: str | None = None) -> str:
     """One self-contained page; for the hosted site the floor plan is a shared file and the page header is left
     to the coach page around it."""
     png, box = maps.floor_png(r.map_name, FLOOR, FLOOR_EDGE)
@@ -845,6 +864,12 @@ def render(r: Report, floor_href: str | None = None, embedded: bool = False) -> 
                         f"<p>{html.escape(x)}</p></div>" for v, t, x in r.check["cards"])
         check = f'<h2>{html.escape(r.check["title"])}</h2><div class="stats">{cards}</div>'
     evidence = "".join(f"<li>{html.escape(e)}</li>" for e in r.evidence)
+    if method_href:  # hosted: the method has its own page
+        method = (f'<p class="plain">The method behind every report, the data source and how the trust figures are '
+                  f'measured: <a href="{html.escape(method_href)}" target="_top">How the numbers are made</a>.</p>')
+    else:
+        evidence += "".join(f"<li>{html.escape(e)}</li>" for e in method_notes(utility.SIDES[r.side]))
+        method = ""
     own_label = "Their own"
     figs = "".join(f'<div><b{" class=own" if l == own_label and v != "0" else ""}>{html.escape(v)}</b><span>{html.escape(l)}</span>'
                    f'<small>{html.escape(n)}</small></div>' for v, l, n in r.kpis)
@@ -873,7 +898,7 @@ def render(r: Report, floor_href: str | None = None, embedded: bool = False) -> 
 {_operator(r, href, box)}
 <section class="noprint">{check}
 {'<h2>How far to trust it</h2><div class="stats">' + trust + '</div>' if trust else ''}
-<h2>Evidence and method</h2><ul class="evidence">{evidence}</ul></section>
+<h2>{"Data behind this page" if method_href else "Evidence and method"}</h2><ul class="evidence">{evidence}</ul>{method}</section>
 <p class="printfoot printonly">{html.escape(r.subtitle)} Positions are where the utility was cast from (GRID records the caster).
 Counter ideas are suggestions drawn from the numbers, not tested plays. Method and trust figures are on the online report.</p>
 </main>
@@ -931,20 +956,30 @@ def _league(map_name: str, agents: set[str], before: str | None, exclude_team=No
 
 
 def _evidence(pr: pd.DataFrame, casts: pd.DataFrame, extra: list[str], side: str = "defender") -> list[str]:
+    """What this page rests on: the matches in scope (the method itself is in method_notes)."""
     word = utility.SIDES[side]
     return extra + [
         f"{pr.series_id.nunique()} series, {_rounds(pr)} {word} rounds and {len(casts)} placeable-utility casts, {_span(pr)}.",
+    ]
+
+
+def method_notes(word: str = "defense or attack") -> list[str]:
+    """How every report is made, the same for all of them; shown on the hosted method page, and inline in a report
+    built on its own."""
+    return [
         f"A set-up groups casts of one ability within {SPOT_RADIUS // 100} m of each other. It is listed when used in at least "
         f"{MIN_SHARE:.0%} of the {word} rounds in which that agent was played; at most {PER_AGENT} per agent and layer.",
         "League reference: the same method on every other team's matches with the same agents. A coloured set-up is "
-        f"marked League standard when a reference set-up of the same ability lies within {2 * SPOT_RADIUS // 100} m.",
+        f"marked League standard when a reference set-up of the same ability lies within {2 * SPOT_RADIUS // 100} m; "
+        "otherwise it is their own.",
         "Positions are where the ability was cast from: GRID records the caster, not the landing point. "
         "Measured median position error at the moment of an event: under 1 m.",
         "Operator: rounds where a player held it at the end of the buy phase. An angle is the named location of the "
         "shooter and of the victim, both read at the kill, kept with at least "
         f"{utility.OP_ANGLE_KILLS} kills in 2 or more rounds; the map draws it between the two named locations. "
         "An opening kill is the first kill of the round; times run from the end of the buy phase.",
-        "Counter ideas are written per ability and side, then placed with the set-up's location, timing and count. They are suggestions, not tested plays.",
+        "Counter ideas are written per ability and side, checked against public descriptions of each ability, then "
+        "placed with the set-up's location, timing and count. They are suggestions, not tested plays.",
         "Floor plan drawn from where players stood in these matches; location names from the community callout list. "
         "No game art is used.",
     ]

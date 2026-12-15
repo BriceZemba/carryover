@@ -271,7 +271,6 @@ def test_render_contains_brief_evidence_operator_angle_and_own_counter(monkeypat
     assert "Counter idea:" not in league_row
 
 
-@pytest.mark.xfail(reason="The key legend's tag labels currently have no explanatory title attributes.")
 def test_key_legend_tags_have_explanatory_titles():
     key = scout._key()
     tags = re.findall(r'<span class="tag [^"]+"([^>]*)>', key)
