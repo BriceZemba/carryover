@@ -455,7 +455,13 @@ CSS = """
   --f0:light-dark(#257de0,#338ced); --f1:light-dark(#f47230,#e76624); --f2:light-dark(#00b894,#00a888);
   --head:"Inter Tight","Inter","Segoe UI",system-ui,sans-serif; --body:"Inter","Segoe UI",system-ui,sans-serif; }
 * { box-sizing:border-box; min-width:0; }
+:root[data-theme="light"] { color-scheme:light; } :root[data-theme="dark"] { color-scheme:dark; }
 html { background:var(--bg); }
+.theme { display:flex; flex:none; background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:2px; gap:2px; }
+.theme button { min-height:38px; padding:0 12px; border:0; border-radius:5px; background:transparent; cursor:pointer;
+  font-weight:500; font-size:14px; color:var(--ink-2); }
+.theme button:hover { background:var(--steel-2); color:var(--ink); }
+.theme button[aria-pressed="true"] { background:var(--ink); color:var(--bg); }
 body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 var(--body);
   -webkit-font-smoothing:antialiased; overflow-x:clip; }
 button, select, input { font:inherit; color:inherit; }
@@ -579,9 +585,9 @@ h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; m
 @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 @media print {
   @page { size:A4 landscape; margin:8mm; }
-  :root { color-scheme:light; }
+  :root, :root[data-theme] { color-scheme:light; }
   body { font-size:11px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-  .top, .filters, .print, .tip { display:none !important; }
+  .top, .filters, .print, .tip, .theme { display:none !important; }
   main, .embedded main { max-width:none; padding:0; }
   h1 { font-size:24px; } .figs b { font-size:22px; } .figs > div { padding-block:8px; } .finding { margin:12px 0; }
   .finding .lead { font-size:15px; } h2 { font-size:18px; margin:18px 0 8px; break-after:avoid; }
@@ -591,6 +597,32 @@ h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; m
   .row, .oprow, .stat, .agent, .figs { break-inside:avoid; }
   .stats { grid-template-columns:repeat(3,minmax(0,1fr)); }
 }
+"""
+
+THEME_HEAD = ("<script>try{const t=localStorage.getItem('carryover-theme');"
+              "if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>")
+THEME_TOGGLE = ('<div class="theme" role="group" aria-label="Colour theme">'
+                '<button type="button" data-theme-set="auto" aria-pressed="true" title="Follow the system setting">Auto</button>'
+                '<button type="button" data-theme-set="light" aria-pressed="false">Light</button>'
+                '<button type="button" data-theme-set="dark" aria-pressed="false">Dark</button></div>')
+THEME_JS = """
+(() => {
+  const KEY = 'carryover-theme';
+  const get = () => { try { return localStorage.getItem(KEY) || 'auto'; } catch (e) { return 'auto'; } };
+  const set = (doc, t) => { if (t === 'auto') delete doc.documentElement.dataset.theme; else doc.documentElement.dataset.theme = t; };
+  const apply = t => {
+    set(document, t);
+    document.querySelectorAll('[data-theme-set]').forEach(b => b.setAttribute('aria-pressed', b.dataset.themeSet === t));
+    document.querySelectorAll('iframe').forEach(f => { try { if (f.contentDocument) set(f.contentDocument, t); } catch (e) {} });
+  };
+  document.querySelectorAll('[data-theme-set]').forEach(b => b.addEventListener('click', () => {
+    try { localStorage.setItem(KEY, b.dataset.themeSet); } catch (e) {}
+    apply(b.dataset.themeSet);
+  }));
+  window.addEventListener('storage', e => { if (e.key === KEY) apply(get()); });
+  window.carryoverTheme = () => apply(get());
+  apply(get());
+})();
 """
 
 JS = """
@@ -667,9 +699,9 @@ def render(r: Report, floor_href: str | None = None, embedded: bool = False) -> 
                    f'<small>{html.escape(n)}</small></div>' for v, l, n in r.kpis)
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{html.escape(r.title)} · {r.map_name.title()} · Carryover</title>{FONTS}<style>{CSS}</style></head>
+<title>{html.escape(r.title)} · {r.map_name.title()} · Carryover</title>{THEME_HEAD}{FONTS}<style>{CSS}</style></head>
 <body{' class="embedded"' if embedded else ''}>
-<header class="top"><div class="brand">Carryover<span>VALORANT utility scouting</span></div></header>
+<header class="top"><div class="brand">Carryover<span>VALORANT utility scouting</span></div>{THEME_TOGGLE}</header>
 <main>
 <div class="head"><div><p class="ctx">{html.escape(r.kicker)} · {r.map_name.title()} · {word}</p>
 <h1>{html.escape(r.title)}</h1><p class="subtitle">{html.escape(r.subtitle)}</p></div>
@@ -694,6 +726,7 @@ def render(r: Report, floor_href: str | None = None, embedded: bool = False) -> 
 <div class="tip" id="tip"></div>
 <script type="application/json" id="tipdata">{_tooltip_data(r)}</script>
 <script>{JS}</script>
+<script>{THEME_JS}</script>
 </body></html>"""
 
 

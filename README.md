@@ -23,15 +23,25 @@ Built for the Cloud9 x JetBrains: Sky's The Limit Hackathon 2026, Category 1 (VA
 
 | Criterion | The question | Where to look |
 |---|---|---|
-| Technological Implementation | How thoroughly and skilfully does the project use JetBrains tools? Is it a working, non-trivial implementation? | [JetBrains tools](#jetbrains-tools), [How it works](#how-it-works), the shared run configurations in `.idea/runConfigurations/`, 20 tests in `tests/`, 18 of them written by Junie, [AI_WORKLOG.md](AI_WORKLOG.md) |
-| Design | Is it a complete, coherent product experience, not just a technical proof of concept? | [What a coach gets](#what-a-coach-gets) and the screenshots above; run `python -m carryover.scout` |
-| Potential Impact | Is there a credible, specific case for a real problem and audience, solved as demonstrated? | [Why it matters](#why-it-matters), [What we measured](#what-we-measured) (held-out results, backtest on 40 reshuffled rosters on defense and attack, with and without known agents, Cloud9 GC case) |
+| Technological Implementation | How thoroughly and skilfully does the project use JetBrains tools? Is it a working, non-trivial implementation? | [JetBrains tools](#jetbrains-tools), [How it works](#how-it-works) (pipeline diagram and the numbers behind it), the shared run configurations in `.idea/runConfigurations/`, 20 tests in `tests/`, 18 of them written by Junie, [AI_WORKLOG.md](AI_WORKLOG.md) |
+| Design | Is it a complete, coherent product experience, not just a technical proof of concept? | The [live demo](https://carryover-ten.vercel.app): one flow from finding the opponent to a printable briefing, light and dark themes, works on a phone; [What a coach gets](#what-a-coach-gets) and the screenshots above |
+| Potential Impact | Is there a credible, specific case for a real problem and audience, solved as demonstrated? | [Why it matters](#why-it-matters) (40 of the 74 teams that played in 2026 took in two or more new players), [What Category 1 asks, and where the report answers it](#what-category-1-asks-and-where-the-report-answers-it), [What we measured](#what-we-measured) (held-out results, backtest on 40 reshuffled rosters on both sides, Cloud9 GC case) |
 | Quality of the Idea | How creative and novel is it, and how does it differ from existing concepts? | [How it differs](#how-it-differs) |
 | Presentation | Does the video show it working end to end, and say what problem it solves, for whom, and why it matters? | Demo video above; this README's first screen |
 
 ## Why it matters
 
-A VALORANT coach preparing for a match spends hours scrubbing VODs to find where the opponent places trapwires, alarm bots, cameras and walls. That work assumes the opponent has played together. After an offseason, many have not: their history is spread over the players' previous teams, and nobody knows which of those habits survived the move. Category 1 asks for exactly this kind of scouting: visual, with sample sizes, usable without technical skills. Carryover answers it for the case where scouting is hardest, a roster that is new.
+A VALORANT coach preparing for a match spends hours scrubbing VODs to find where the opponent places trapwires, alarm bots, cameras and walls. That work assumes the opponent has played together. After an offseason, many have not: their history is spread over the players' previous teams, and nobody knows which of those habits survived the move. This is the common case, not the exception: in the data provided for the hackathon, 40 of the 74 teams that played in 2026 took in two or more new players during the year. Category 1 asks for exactly this kind of scouting: visual, with sample sizes, usable without technical skills. Carryover answers it for the case where scouting is hardest, a roster that is new, and tells the coach two things before the match: which set-ups to prepare a plan against, and which to check again after the opponent's first match.
+
+### What Category 1 asks, and where the report answers it
+
+| The brief asks for | Where Carryover answers it |
+|---|---|
+| Opponent utility tendencies, shown visually | A floor plan per opponent, map and side, with each set-up drawn where it is cast from and listed beside the map |
+| Insights stated with their evidence ("Opponent A most often (60%) uses Sentinel utility at Point X on Map B") | The lead sentence of every report, for example "Cloud9 GC sets Cypher's Cyber Cage at C Site on Haven in 89% of defense rounds with that agent (34 of 38), 91% of casts before the round starts"; every row carries its rounds, its timing and the series behind it |
+| Filters by team, map, side, player, agent and ability | The coach page (team or player search, side, map) and the filters above each map |
+| Weapon tendencies | The Operator section: who holds it, in what share of rounds, where its kills happen and when in the round |
+| Something beyond a heatmap | Roster mode for teams that changed players, with trust figures measured on real 2026 team changes, and a counter idea under each set-up that is not a league standard |
 
 ## What a coach gets
 
@@ -46,6 +56,7 @@ One page per opponent, map and side:
 5. **Counter ideas** under each "Their own" set-up: a suggestion for the coach's team (clear it, break it, play away from it), followed by the numbers it rests on. They are suggestions, not tested plays, and the page says so.
 6. **Operator**: who held it at the end of the buy phase and in what share of rounds, how many kills it made, and where those kills happened (the killer's position at the kill, grouped within 4 m), next to the league's Operator rate on the same map and side.
 7. **Filters** by player, agent and ability, plus utility family and the league layer, update the map and the list together; hovering a set-up on the map highlights its row. A **Print or save PDF** button lays the page out on A4 landscape for a printed or PDF briefing.
+8. **Built for match preparation**: search by team or by player name (press `/`), a red count on each map button showing how many set-ups of their own the opponent has there, a link to copy for each report so the staff can share the exact page, light and dark themes (or the system setting), and a layout that works on a phone.
 
 ```
 python -m carryover.scout --team "Cloud9 GC" --map haven
@@ -93,6 +104,20 @@ python -m carryover.report --player sarie
 Public repositories for this hackathon, searched on 12 and 13 December 2026 (about 240 repositories, about 37 of them for Category 1), mostly build utility heatmaps, ability statistics, landing-point estimates or round replays for a team's past matches. We found none that measures whether a scouted tendency still holds after the roster changes, or that checks its report against what the team played next. Carryover's angle is that check: every report comes with trust figures measured on real team changes, and it separates league standards from what is specific to the opponent.
 
 ## How it works
+
+```mermaid
+flowchart LR
+  A[GRID feeds and ability supplement] --> B[Cache: Parquet per series]
+  B --> C[Team changes: 233 moves]
+  B --> D[Set-ups and Operator profile]
+  C --> E[Held-out evaluation and roster backtest]
+  D --> F[Report per opponent, map and side]
+  E --> F
+  F --> G[Static site: 1,237 reports]
+  G --> H[check_site guard, then hosting]
+```
+
+In numbers: 857 series cached and checked against the official scores (2,080 of 2,081 games), 820 players on 160 teams, 233 team changes, a held-out evaluation on 2026 moves, a backtest on 40 reshuffled rosters on each side, 1,237 reports built by one command (`python -m carryover.site --workers 6`; computed reports are kept, so a change of layout re-renders the whole site without recomputing), about 4,200 lines of Python, 20 tests, and two guards that fail the build if data could leak (`tools/check_no_data.py` for the repository, `tools/check_site.py` for the hosted site).
 
 1. **Cache** (`carryover.cache`): reads the official GRID feeds and the ability supplement into per-series Parquet tables (rounds, player state at the end of the buy phase, ability casts with the caster's position, damage, kills). Rolled-back games, voided rounds and replayed rounds are handled. Rounds per game match the official scores in 2,080 of 2,081 games (`python tools/validate_cache.py`).
 2. **Positions at the event only**: measured against the supplement's 5 Hz positions, a position read at the moment of an event is off by under 1 m at the median, while a position carried over from an earlier event degrades quickly (median 0.8 m and 90th percentile 3.8 m at the event, against 4.7 m at the median once the last event is 1-2 s old; `python tools/position_accuracy.py`, [eval/position_accuracy.md](eval/position_accuracy.md)).

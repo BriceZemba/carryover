@@ -83,12 +83,14 @@ def _catalog_side(side: str) -> list[dict]:
             continue
         start = lineup_start(g)
         cur = g[g.date >= start]
+        last = cur.sort_values("date").series_id.iloc[-1]
+        lineup = sorted({str(names.get(p, p)) for p in cur[cur.series_id == last].player_id}, key=str.lower)
         for map_name, n in _rounds_by_map(cur).items():
             if n >= MIN_ROUNDS and _drawable(map_name):
                 out.append({"kind": "team", "side": side, "slug": _slug("team", str(team_id), map_name) + tail,
                             "team_id": str(team_id),
                             "team": str(teams.get(team_id, team_id)), "map": map_name, "after": start,
-                            "rounds": int(n), "latest": g.date.max()})
+                            "rounds": int(n), "latest": g.date.max(), "players": lineup})
     for c in backtest.cohorts():
         after = pr[(pr.team_id == c["team_id"]) & (pr.date >= c["start"])]
         for map_name, n in _rounds_by_map(after).items():
@@ -121,8 +123,9 @@ def _menu(entries: list[dict]) -> dict:
     for e in entries:
         side = SIDES[e["side"]]
         if e["kind"] == "team":
-            t = teams.setdefault(e["team_id"], {"name": e["team"], "latest": e["latest"], "maps": {}})
-            t["maps"].setdefault(e["map"], {})[side] = {"slug": e["slug"], "rounds": e["rounds"], "since": e["after"]}
+            t = teams.setdefault(e["team_id"], {"name": e["team"], "latest": e["latest"], "players": e["players"], "maps": {}})
+            t["maps"].setdefault(e["map"], {})[side] = {"slug": e["slug"], "rounds": e["rounds"], "since": e["after"],
+                                                        "own": e.get("own", 0)}
         else:
             key = f'{e["team_id"]}|{e["before"]}'
             r = rosters.setdefault(key, {"team": e["team"], "first": e["before"], "players": e["player_names"],
@@ -130,6 +133,7 @@ def _menu(entries: list[dict]) -> dict:
             m = r["maps"].setdefault(e["map"], {}).setdefault(side, {"agents": e["first_agents"],
                                                                      "rounds_after": e["rounds_after"]})
             m["agents_slug" if e["agents"] else "day_one_slug"] = e["slug"]
+            m["own_agents" if e["agents"] else "own_day_one"] = e.get("own", 0)
     trust = {}
     for side, word in SIDES.items():
         path = backtest.bt_path(side)
@@ -156,6 +160,7 @@ def _one(e: dict) -> tuple[dict, str | None]:
         path.write_bytes(pickle.dumps(rep))
     if rep is None or not rep.items:
         return e, None
+    e = {**e, "own": sum(it.layer == "own" for it in rep.items)}
     return e, scout.render(rep, floor_href=f"../floors/{e['map']}.png", embedded=True)
 
 
@@ -204,21 +209,24 @@ def build(limit: int | None = None, resume: bool = False, workers: int = 1, fres
 def index_page(menu: dict) -> str:
     built = date.today().strftime("%d %b %Y").lstrip("0")
     return (INDEX.replace("__MENU__", json.dumps(menu, separators=(",", ":"))).replace("__BUILT__", html.escape(built))
-            .replace("__FONTS__", scout.FONTS))
+            .replace("__FONTS__", scout.FONTS).replace("__THEMEHEAD__", scout.THEME_HEAD)
+            .replace("__THEMETOGGLE__", scout.THEME_TOGGLE).replace("__THEMEJS__", scout.THEME_JS))
 
 
 INDEX = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Carryover · VALORANT utility scouting</title>
+__THEMEHEAD__
 __FONTS__
 <style>
-:root { color-scheme:light dark;
+:root { color-scheme:light dark; --own:light-dark(#c4170d,#ff7b6f);
   --bg:light-dark(#ffffff,#16191c); --steel:light-dark(#d5dbe0,#1f2428); --steel-2:light-dark(#e9edf0,#252a2f);
   --line:light-dark(#c4cbd2,#323940); --ink:light-dark(#0b0d0f,#f1f3f5); --ink-2:light-dark(#39414a,#b9c1c9);
   --ink-3:light-dark(#5b646d,#8f99a3); --alarm:#e8251a;
   --head:"Inter Tight","Inter","Segoe UI",system-ui,sans-serif; --body:"Inter","Segoe UI",system-ui,sans-serif; }
 * { box-sizing:border-box; min-width:0; }
+:root[data-theme="light"] { color-scheme:light; } :root[data-theme="dark"] { color-scheme:dark; }
 html, body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 var(--body); -webkit-font-smoothing:antialiased; }
 body { overflow-x:clip; }
 button, select, input { font:inherit; color:inherit; }
@@ -226,7 +234,31 @@ button, select, input { font:inherit; color:inherit; }
 .top { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:14px max(5vw,16px); background:var(--steel); }
 .brand { font:700 19px/1 var(--head); letter-spacing:-.01em; }
 .brand span { font:500 15px var(--body); color:var(--ink-2); margin-left:10px; }
-.top a { color:var(--ink); font-size:15px; font-weight:500; }
+.top a { color:var(--ink); font-size:15px; font-weight:500; white-space:nowrap; }
+.tools { display:flex; align-items:center; gap:14px; flex-wrap:wrap; justify-content:flex-end; }
+.top { flex-wrap:wrap; }
+@media (max-width: 820px) { .brand span { display:none; } .search { order:3; flex:1 1 100%; max-width:none; }
+  .tools a { display:none; } }
+.theme { display:flex; flex:none; background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:2px; gap:2px; }
+.theme button { min-height:38px; padding:0 12px; border:0; border-radius:5px; background:transparent; cursor:pointer;
+  font-weight:500; font-size:14px; color:var(--ink-2); }
+.theme button:hover { background:var(--steel-2); color:var(--ink); }
+.theme button[aria-pressed="true"] { background:var(--ink); color:var(--bg); }
+.search { position:relative; flex:1 1 300px; max-width:440px; }
+.search input { width:100%; min-height:44px; border:1px solid var(--line); border-radius:7px; background:var(--bg);
+  padding:0 44px 0 12px; font-size:16px; }
+.search input::placeholder { color:var(--ink-3); }
+.search kbd { position:absolute; right:10px; top:50%; transform:translateY(-50%); font:500 13px var(--body); color:var(--ink-3);
+  border:1px solid var(--line); border-radius:4px; padding:1px 7px; pointer-events:none; }
+.results { position:absolute; z-index:5; left:0; right:0; top:calc(100% + 6px); margin:0; padding:4px; list-style:none;
+  background:var(--bg); border:1px solid var(--line); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.18);
+  max-height:min(420px,60vh); overflow:auto; }
+.results[hidden] { display:none; }
+.results li { display:flex; justify-content:space-between; gap:12px; align-items:baseline; padding:10px 12px; border-radius:6px;
+  cursor:pointer; }
+.results li[aria-selected="true"], .results li:hover { background:var(--steel-2); }
+.results b { font-weight:600; } .results span { color:var(--ink-3); font-size:14px; text-align:right; }
+.results .none { cursor:default; color:var(--ink-3); } .results .none:hover { background:none; }
 .wrap { max-width:1240px; margin:0 auto; padding-left:max(5vw,16px); padding-right:max(5vw,16px); }
 .intro { padding-top:clamp(28px,4vw,52px); }
 h1 { font:600 clamp(32px,4.6vw,52px)/1.05 var(--head); letter-spacing:-.025em; margin:0; max-width:18em; }
@@ -247,6 +279,12 @@ select { width:100%; min-height:48px; font-size:16px; color:var(--ink); backgrou
 .maps button { min-height:46px; padding:0 14px; border:1px solid var(--line); border-radius:7px; background:var(--bg); cursor:pointer;
   font-weight:500; }
 .maps button small { color:var(--ink-3); font-weight:400; margin-left:6px; font-size:13px; }
+.maps button .own { color:var(--own); font-weight:600; margin-left:6px; font-size:13px; }
+.maps button[aria-pressed="true"] .own { color:inherit; }
+.group > span .key { color:var(--ink-3); font-weight:400; } .group > span .key b { color:var(--own); font-weight:600; }
+.actions { display:flex; gap:10px; align-items:flex-start; }
+.copy { min-height:44px; padding:0 14px; border:1px solid var(--line); border-radius:6px; background:var(--bg); cursor:pointer;
+  font-weight:500; white-space:nowrap; }
 .maps button[aria-pressed="true"] { background:var(--ink); color:var(--bg); border-color:var(--ink); }
 .maps button[aria-pressed="true"] small { color:inherit; opacity:.7; }
 .below { display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px 28px; padding:12px 2px 0; }
@@ -270,7 +308,11 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
 </style></head>
 <body>
 <header class="top"><div class="brand">Carryover<span>VALORANT utility scouting</span></div>
-<a href="#how">How the numbers are made</a></header>
+<div class="search" role="search">
+  <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Find a team or a player"
+    aria-label="Find a team or a player" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list">
+  <kbd aria-hidden="true">/</kbd><ul class="results" id="results" role="listbox" hidden></ul></div>
+<div class="tools">__THEMETOGGLE__<a href="#how">How the numbers are made</a></div></header>
 <section class="wrap intro">
   <h1>Where will they set up, and who holds the Operator?</h1>
   <p class="lede">Pick an opponent, a side and a map. For a team that changed players, the report is built from each
@@ -287,7 +329,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
         <button type="button" data-side="defense" aria-pressed="true">Defense</button>
         <button type="button" data-side="attack" aria-pressed="false">Attack</button>
       </div></div>
-    <div class="group"><span id="mapl">Map</span><div class="maps" id="maps" role="group" aria-labelledby="mapl"></div></div>
+    <div class="group"><span id="mapl">Map <span class="key">· <b>red</b>: set-ups of their own</span></span><div class="maps" id="maps" role="group" aria-labelledby="mapl"></div></div>
   </div>
   <div class="below">
     <p class="hint" id="whohint"></p>
@@ -295,6 +337,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
       <label class="switch"><input type="checkbox" id="agents" aria-labelledby="agentst"><span></span></label>
       <div><div class="t" id="agentst"></div><div class="d" id="agentsd"></div></div>
     </div>
+    <div class="actions"><button type="button" class="copy" id="copy">Copy link to this report</button></div>
   </div>
 </section>
 <div class="wrap"><iframe id="report" title="Scouting report"></iframe></div>
@@ -350,8 +393,10 @@ function renderPickers() {
   const maps = Object.keys(e.maps).filter(m => cell(e, m)).sort();
   if (!maps.includes(state.map)) state.map = maps[0];
   $("#maps").innerHTML = maps.map(m => {
-    const n = state.mode === "team" ? `<small>${cell(e, m).rounds} rounds</small>` : "";
-    return `<button type="button" data-map="${m}" aria-pressed="${m === state.map}">${title(m)}${n}</button>`;
+    const c = cell(e, m), n = state.mode === "team" ? `<small>${c.rounds} rounds</small>` : "";
+    const own = state.mode === "team" ? c.own : (state.agents ? c.own_agents : c.own_day_one);
+    const o = own ? `<span class="own" title="${own} set-up${own > 1 ? "s" : ""} of their own">${own}</span>` : "";
+    return `<button type="button" data-map="${m}" aria-pressed="${m === state.map}">${title(m)}${n}${o}</button>`;
   }).join("");
   const box = $("#agentsbox");
   box.hidden = state.mode !== "roster";
@@ -375,6 +420,64 @@ $("#report").addEventListener("load", e => {
   const frame = e.currentTarget, d = frame.contentDocument; if (!d) return;
   const fit = () => { frame.style.height = d.documentElement.scrollHeight + "px"; };
   fit(); new ResizeObserver(fit).observe(d.body);
+  if (window.carryoverTheme) window.carryoverTheme();
+});
+$("#copy").addEventListener("click", async e => {
+  const b = e.currentTarget, url = location.href;
+  try { await navigator.clipboard.writeText(url); b.textContent = "Link copied"; }
+  catch (err) { window.prompt("Copy this link:", url); }
+  setTimeout(() => { b.textContent = "Copy link to this report"; }, 2000);
+});
+
+// Search: teams by name, players by in-game name, in both modes.
+const norm = s => s.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
+const INDEX_Q = [];
+for (const [k, t] of Object.entries(MENU.teams)) {
+  INDEX_Q.push({text: t.name, label: t.name, hint: "Established team", mode: "team", who: k});
+  for (const p of t.players || []) INDEX_Q.push({text: p, label: p, hint: `${t.name}, lineup of ${fmt(t.latest)}`, mode: "team", who: k});
+}
+for (const [k, r] of Object.entries(MENU.rosters)) {
+  INDEX_Q.push({text: r.team, label: r.team, hint: `New roster, ${fmt(r.first)}`, mode: "roster", who: k});
+  for (const p of r.players) INDEX_Q.push({text: p, label: p, hint: `${r.team}, new roster ${fmt(r.first)}`, mode: "roster", who: k});
+}
+INDEX_Q.forEach(x => x.n = norm(x.text));
+let hits = [], active = -1;
+const q = $("#q"), list = $("#results");
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+function showResults() {
+  const v = norm(q.value.trim());
+  if (!v) { list.hidden = true; q.setAttribute("aria-expanded", "false"); return; }
+  hits = INDEX_Q.filter(x => x.n.includes(v))
+    .sort((a, b) => (b.n.startsWith(v) - a.n.startsWith(v)) || a.text.localeCompare(b.text)).slice(0, 10);
+  active = hits.length ? 0 : -1;
+  list.innerHTML = hits.length
+    ? hits.map((x, i) => `<li role="option" id="hit${i}" data-i="${i}" aria-selected="${i === active}"><b>${esc(x.label)}</b><span>${esc(x.hint)}</span></li>`).join("")
+    : '<li class="none" role="option" aria-disabled="true">No team or player with that name in the demo</li>';
+  list.hidden = false; q.setAttribute("aria-expanded", "true");
+  q.setAttribute("aria-activedescendant", active >= 0 ? "hit0" : "");
+}
+function mark() {
+  list.querySelectorAll("li[data-i]").forEach(li => li.setAttribute("aria-selected", +li.dataset.i === active));
+  q.setAttribute("aria-activedescendant", active >= 0 ? "hit" + active : "");
+  const li = list.querySelector(`#hit${active}`); if (li) li.scrollIntoView({block: "nearest"});
+}
+function choose(x) {
+  if (!x) return;
+  state.mode = x.mode; state.who = x.who;
+  q.value = ""; list.hidden = true; q.setAttribute("aria-expanded", "false"); q.blur();
+  load(); $(".picker").scrollIntoView({behavior: "smooth", block: "start"});
+}
+q.addEventListener("input", showResults);
+q.addEventListener("keydown", e => {
+  if (e.key === "ArrowDown" && hits.length) { active = (active + 1) % hits.length; mark(); e.preventDefault(); }
+  else if (e.key === "ArrowUp" && hits.length) { active = (active - 1 + hits.length) % hits.length; mark(); e.preventDefault(); }
+  else if (e.key === "Enter") { choose(hits[active]); e.preventDefault(); }
+  else if (e.key === "Escape") { q.value = ""; showResults(); }
+});
+list.addEventListener("mousedown", e => { const li = e.target.closest("li[data-i]"); if (li) { e.preventDefault(); choose(hits[+li.dataset.i]); } });
+q.addEventListener("blur", () => setTimeout(() => { list.hidden = true; q.setAttribute("aria-expanded", "false"); }, 100));
+document.addEventListener("keydown", e => {
+  if (e.key === "/" && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) { q.focus(); e.preventDefault(); }
 });
 document.querySelector("#mode").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b || b.dataset.mode === state.mode) return;
@@ -400,6 +503,7 @@ state = fromSlug(location.hash.slice(1)) || fromSlug(MENU.case) || {mode:"roster
 if (!state.who) state.who = options()[0][0];
 load();
 </script>
+<script>__THEMEJS__</script>
 </body></html>
 """
 
