@@ -42,7 +42,7 @@ def _frame(png: bytes, step: str, text: str) -> Image.Image:
     return img
 
 
-def record(url: str) -> list[tuple[Image.Image, int]]:
+def record(url: str, report: str) -> list[tuple[Image.Image, int]]:
     frames: list[tuple[Image.Image, int]] = []
     with sync_playwright() as p:
         try:
@@ -70,8 +70,8 @@ def record(url: str) -> list[tuple[Image.Image, int]]:
         snap("2", "The report opens on what to expect: their habit, with its numbers", 3000)
 
         frame = page.frame_locator("#report")
-        page.evaluate("window.scrollBy(0, 330)")
-        frame.locator('.list .row[data-n="1"]').hover()
+        page.evaluate("window.scrollBy(0, 600)")
+        frame.locator('.spot[data-n="1"] .disc').hover(force=True)
         snap("2", "Coloured: their set-ups. Red tag: other teams rarely do it", 3000)
 
         frame.locator('.list .row[data-n="2"]').hover()
@@ -86,7 +86,12 @@ def record(url: str) -> list[tuple[Image.Image, int]]:
         page.locator('#side button[data-side="attack"]').click()
         page.wait_for_timeout(1500)
         page.evaluate("document.getElementById('report').scrollIntoView({block: 'start'})")
-        snap("3", "Same page for the attack side, then print a two-page brief", 3000)
+        snap("3", "The same page for the attack side", 2400)
+
+        page.goto(url.rstrip("/") + "/r/" + report)
+        page.emulate_media(media="print")
+        page.wait_for_timeout(1000)
+        snap("3", "Print or save a two-page brief for the team", 3200)
         browser.close()
     return frames
 
@@ -94,8 +99,9 @@ def record(url: str) -> list[tuple[Image.Image, int]]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--url", default="http://127.0.0.1:8765/")
+    ap.add_argument("--report", default="team-3429-haven.html", help="report shown printed (Cloud9 GC, Haven)")
     a = ap.parse_args()
-    frames = record(a.url)
+    frames = record(a.url, a.report)
     imgs = [f.quantize(colors=128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for f, _ in frames]
     imgs[0].save(OUT, save_all=True, append_images=imgs[1:], duration=[ms for _, ms in frames], loop=0, optimize=True)
     print(OUT, f"{OUT.stat().st_size / 1e6:.1f} MB, {len(imgs)} frames")

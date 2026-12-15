@@ -10,14 +10,18 @@ Built for the Cloud9 x JetBrains: Sky's The Limit Hackathon 2026, Category 1 (VA
 
 [![Coach page: pick a new roster or an established team, the opponent, the side and the map; the report opens below](docs/images/coach_page.png)](https://carryover-ten.vercel.app)
 
+![A 22-second tour recorded from the live site: pick the opponent, read the headline and the map, the counter ideas, the Operator angles, the attack side and the printed brief](docs/images/how_it_works.gif)
+
+*How it works in 22 seconds, recorded from the real site by `tools/tour_gif.py`.*
+
 | | |
 |---|---|
 | ![New roster report: header, key numbers and the main finding](docs/images/roster_overview.png) | ![Map of Lotus with the roster's set-ups in colour and the league's standard set-ups as grey rings](docs/images/roster_map_and_setups.png) |
 | **Roster mode, day one.** Cloud9 GC's July 2026 roster, built only from the players' matches before 13 July 2026, on every agent they had played. | **Map and list, linked.** Coloured: the players' set-ups. Grey rings: the league's standard set-ups for the same agents. "Their own": no league standard of the same ability within 6 m. |
 | ![Cloud9 GC on Haven: Cypher set-ups at C Site, filters and counter ideas](docs/images/team_haven.png) | ![Check against what Cloud9 GC then played, and the measured trust](docs/images/roster_check_and_trust.png) |
-| **Team mode, with filters and counter ideas.** Cloud9 GC on Haven: the cage at C Site in 34 of 38 defense rounds; each "their own" set-up carries a suggestion and its numbers. | **After their first match** (agents set to the ones they played): checked against what Cloud9 GC then ran, and the measured trust. |
-| ![Cloud9 GC on Haven, attack side](docs/images/team_haven_attack.png) | ![Operator section: holder, kills and kill positions on Split](docs/images/operator_split.png) |
-| **Attack side.** The same page for the side that takes sites: Cloud9 GC's trapwire at A Garden in 36 of 43 attack rounds. | **Operator.** Team Liquid Visa on Split: jelly held it in 90 of 200 defense rounds (81 kills); where those kills happened, against the league's 4.7%. |
+| **Team mode, with filters and counter ideas.** Cloud9 GC on Haven: the cage at C Site in 34 of 38 defense rounds; each of their set-ups carries a counter idea written for that ability, with its numbers. | **After their first match** (agents set to the ones they played): checked against what Cloud9 GC then ran, and the measured trust. |
+| ![Cloud9 GC on Haven, attack side](docs/images/team_haven_attack.png) | ![Operator section on Split: holder, opening kills, timing and the angles its kills come from](docs/images/operator_split.png) |
+| **Attack side.** The same page for the side that takes sites: Cloud9 GC's trapwire at A Garden in 36 of 43 attack rounds. | **Operator.** Team Liquid Visa on Split: jelly held it in 61 of 135 defense rounds (57 kills, 19 of them opening kills, median 0:33), against the league's 4.7%. The angles it kills from are drawn as arrows, for example A Main to A Lobby: 6 kills, 5 of them opening kills. |
 
 ## For judges
 
