@@ -214,17 +214,27 @@ def scope(map_name: str, team_id: str | None = None, players: list[str] | None =
 OP_RADIUS = 400          # 4 m: Operator kill positions closer than this form one spot
 OP_MIN_KILLS = 3         # kills (in at least 2 rounds) before a position is listed
 OP_MIN_HOLDS = 2         # rounds with an Operator before a player is listed as holding it
+OP_ANGLE_KILLS = 2       # kills (in 2 or more rounds) from one named location into another before an angle is listed
 OP_BANDS = [(-1e9, 20, "0-20 s"), (20, 40, "20-40 s"), (40, 1e9, "40 s+")]
 
 
 def operator_kills(map_name: str) -> pd.DataFrame:
-    """Every Operator kill on one map, with the killer's round context. Positions are read at the kill itself."""
-    path = habits._derived_path(f"operator_kills_{map_name}")
+    """Every Operator kill on one map, with the killer's round context. Positions are read at the kill itself.
+    vx, vy: the victim's position at the kill (when measured then), so the angle held can be read;
+    opening: the kill was the first of the round."""
+    path = habits._derived_path(f"operator_kills_v2_{map_name}")
     if not path.exists():
         q = f"""
+        with k as (
+          select *, t = min(t) over (partition by series_id, game_id, round) as opening
+            from {habits._src('kills')}
+        )
         select pr.series_id, pr.game_id, pr.round, pr.player_id, pr.team_id, pr.side, pr.agent,
-               k.t, k.killer_x as x, k.killer_y as y
-          from {habits._src('kills')} k
+               k.t, k.killer_x as x, k.killer_y as y,
+               case when k.victim_lag = 0 then k.victim_x end as vx,
+               case when k.victim_lag = 0 then k.victim_y end as vy,
+               coalesce(k.opening, false) as opening
+          from k
           join read_parquet('{habits._derived_path('player_rounds').as_posix()}') pr
                on pr.series_id = k.series_id and pr.game_id = k.game_id and pr.round = k.round
               and pr.player_id = k.killer_id
@@ -232,6 +242,12 @@ def operator_kills(map_name: str) -> pd.DataFrame:
         """
         habits._con().sql(q).df().to_parquet(path, index=False)
     return pd.read_parquet(path)
+
+
+def clock(seconds: float) -> str:
+    """Round time as m:ss."""
+    s = max(int(round(seconds)), 0)
+    return f"{s // 60}:{s % 60:02d}"
 
 
 @dataclass
@@ -251,11 +267,29 @@ class OpSpot:
 
 
 @dataclass
+class OpAngle:
+    """Operator kills grouped by where the shooter stood and where the victim was: the angle held."""
+    frm: str             # named location of the shooter
+    to: str              # named location of the victims
+    kills: int
+    rounds: int
+    opening: int         # kills that were the first of the round
+    t_med: float         # median round time of the kills, seconds after the buy phase
+    players: list[str]
+    x: float             # the shooter's named location (its reference point, not a recorded position)
+    y: float
+    vx: float            # the victims' named location
+    vy: float
+
+
+@dataclass
 class OpProfile:
     holders: list[dict]          # per player: name, agents, rounds with Operator, rounds, kills
     spots: list[OpSpot]
     league_share: float          # share of player-rounds with an Operator in the league, same map and side
     rounds: int                  # rounds in scope
+    angles: list[OpAngle] = field(default_factory=list)
+    league_opening: float = float("nan")  # share of Operator kills, league, same map and side, that open the round
 
 
 def operator_profile(pr: pd.DataFrame, map_name: str, side: str, league_pr: pd.DataFrame | None = None,
@@ -273,8 +307,11 @@ def operator_profile(pr: pd.DataFrame, map_name: str, side: str, league_pr: pd.D
         if n_op < OP_MIN_HOLDS:
             continue
         ops = g[g["primary"] == "operator"]
+        mine = kills[kills.player_id == pid]
         holders.append({"name": str(names.get(pid, pid)), "agents": ops.agent.value_counts().index[:2].tolist(),
-                        "op_rounds": n_op, "rounds": len(g), "kills": int((kills.player_id == pid).sum())})
+                        "op_rounds": n_op, "rounds": len(g), "kills": len(mine),
+                        "opening": int(mine["opening"].sum()) if "opening" in mine else 0,
+                        "t_med": float(mine.t.median()) if len(mine) and "t" in mine else float("nan")})
     holders.sort(key=lambda h: (-h["op_rounds"], -h["kills"]))
     out = []
     if len(kills) >= OP_MIN_KILLS:
@@ -295,4 +332,39 @@ def operator_profile(pr: pd.DataFrame, map_name: str, side: str, league_pr: pd.D
     league = league_pr if league_pr is not None else pr
     return OpProfile(holders=holders[:top], spots=out[:4],
                      league_share=float((league["primary"] == "operator").mean()) if len(league) else 0.0,
-                     rounds=len(pr.drop_duplicates(["series_id", "game_id", "round"])))
+                     rounds=len(pr.drop_duplicates(["series_id", "game_id", "round"])),
+                     angles=operator_angles(kills, map_name, names), league_opening=_league_opening(map_name, side))
+
+
+def _league_opening(map_name: str, side: str) -> float:
+    k = operator_kills(map_name)
+    k = k[k.side == side] if "side" in k else k
+    return float(k["opening"].mean()) if "opening" in k and len(k) else float("nan")
+
+
+def operator_angles(kills: pd.DataFrame, map_name: str, names: dict[str, str], top: int = 4) -> list[OpAngle]:
+    """Operator kills grouped by (shooter location, victim location), kept when there are at least OP_ANGLE_KILLS
+    kills in 2 or more rounds. Only kills with the victim's position measured at the kill count. The angle is
+    drawn between the two named locations, so no recorded position is shown."""
+    if "vx" not in kills or not len(kills):
+        return []
+    k = kills.dropna(subset=["vx", "vy"])
+    if len(k) < OP_ANGLE_KILLS:
+        return []
+    k = k.assign(frm=[maps.callout(map_name, x, y) for x, y in zip(k.x, k.y)],
+                 to=[maps.callout(map_name, x, y) for x, y in zip(k.vx, k.vy)])
+    where = {c["name"]: (float(c["x"]), float(c["y"])) for c in maps.callouts(map_name)}
+    out = []
+    for (frm, to), g in k.groupby(["frm", "to"]):
+        rounds = len(g.drop_duplicates(["series_id", "game_id", "round"]))
+        if len(g) < OP_ANGLE_KILLS or rounds < 2:
+            continue
+        (x, y), (vx, vy) = where.get(frm, (np.nan, np.nan)), where.get(to, (np.nan, np.nan))
+        out.append(OpAngle(
+            frm=frm, to=to, kills=len(g), rounds=rounds,
+            opening=int(g["opening"].sum()) if "opening" in g else 0, t_med=float(g.t.median()),
+            players=[str(names.get(p, p)) for p in g.player_id.value_counts().index[:2]],
+            x=x, y=y, vx=vx, vy=vy,
+        ))
+    out.sort(key=lambda a: (-a.kills, -a.opening))
+    return out[:top]

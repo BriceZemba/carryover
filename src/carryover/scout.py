@@ -284,20 +284,113 @@ def _markers(r: Report) -> str:
     return "".join(out)
 
 
-COUNTER = {  # (side the opponent plays, family) -> what the coach's team can do about it
+COUNTER = {  # (side the opponent plays, family) -> what the coach's team can do about it; used when an ability has no entry below
     ("defender", "Trap or alarm"): "clear it or send utility through it before the first player commits there.",
     ("defender", "Camera, turret or device"): "break or blind it before the hit, or it reports the push.",
-    ("defender", "Wall, smoke or slow"): "plan the entry around it: break it, wait it out, or fake there and hit elsewhere.",
+    ("defender", "Wall, smoke or slow"): "plan the entry around it: wait it out, or fake there and hit elsewhere.",
     ("attacker", "Trap or alarm"): "it watches their flank; rotate or lurk away from it, or clear it on the way.",
     ("attacker", "Camera, turret or device"): "shoot it early or hold an angle it does not see.",
     ("attacker", "Wall, smoke or slow"): "expect their push behind it; hold for the entry through it or play the retake.",
 }
 
+# (side the opponent plays, ability) -> (what to expect, what to do). Written for the coach's team: when the opponent
+# defends, the coach's team attacks into the set-up; when the opponent attacks, the coach's team defends against it.
+ABILITY_COUNTER = {
+    ("defender", "trapwire"): ("a Trapwire", "Shoot its anchor or clear it with utility before the first player crosses: "
+                               "whoever trips it is tethered and revealed."),
+    ("defender", "spycam"): ("a Spycam", "One bullet breaks it: clear it before anyone shows, or the push is called "
+                             "before contact."),
+    ("defender", "cyber-cage"): ("a Cyber Cage", "Cypher triggers it as you enter to cut vision: do not walk through it "
+                                 "into his crossfire. Wait it out, or show there to draw it and hit elsewhere."),
+    ("defender", "alarmbot"): ("an Alarmbot", "Whoever it catches becomes Vulnerable: shoot it from range or clear it "
+                               "with utility before the entry."),
+    ("defender", "turret"): ("a Turret", "It shoots the first player in its arc and tells Killjoy where the push is: "
+                             "destroy it from outside its arc or blind it before the hit."),
+    ("defender", "nanoswarm"): ("a hidden Nanoswarm", "It is there to stop the plant: find and shoot it before planting, "
+                                "or plant away from it."),
+    ("defender", "razorvine"): ("a hidden Razorvine", "It slows and damages whoever walks in and breaks easily once seen: "
+                                "reveal it with utility or one player first, then shoot it out."),
+    ("defender", "shear"): ("a Shear", "Its wall rises behind the first player through and cannot be destroyed: enter in "
+                            "pairs, or trip it with one player before the rest commit."),
+    ("defender", "trademark"): ("a Trademark", "It slows whoever crosses and tells Chamber, often on the Operator nearby: "
+                                "shoot it before crossing."),
+    ("defender", "sonic-sensor"): ("a Sonic Sensor", "It concusses on noise: walk past it, or shoot it before running "
+                                   "or shooting near it."),
+    ("defender", "barrier-mesh"): ("a Barrier Mesh", "It walls the entry off: break it with damage or utility before the "
+                                   "hit, or hit another way while it stands."),
+    ("defender", "crosscut"): ("Veto's Crosscut", "He can teleport back to it: expect him to reappear there after "
+                               "contact, and check it before planting."),
+    ("defender", "chokehold"): ("a Chokehold", "It holds whoever triggers it: find and shoot it before the entry."),
+    ("defender", "interceptor"): ("an Interceptor", "It stops thrown utility: destroy it first, or the execute utility "
+                                  "is lost."),
+    ("defender", "barrier-orb"): ("a Barrier Orb wall", "It delays the push: break a section with damage, or hit "
+                                  "another way while it stands."),
+    ("defender", "toxic-screen"): ("a Toxic Screen", "Viper raises it to cut the site in two: plan the crossing with "
+                                   "smokes or flashes, or hit where it does not reach."),
+    ("attacker", "trapwire"): ("a Trapwire on their flank", "A rotation or a lurk through there gets called: shoot the "
+                               "anchor first, or rotate another way."),
+    ("attacker", "spycam"): ("a Spycam", "It gives them a read before they commit: shoot it as soon as it is seen."),
+    ("attacker", "cyber-cage"): ("a Cyber Cage", "It covers their hit or the plant: hold an off angle rather than the "
+                                 "edge of the smoke, and expect the push through it."),
+    ("attacker", "alarmbot"): ("an Alarmbot on their flank", "Shoot it before rotating through, or whoever it catches "
+                               "becomes Vulnerable."),
+    ("attacker", "turret"): ("a Turret watching their flank or the plant", "Destroy it before rotating or retaking "
+                             "through its arc."),
+    ("attacker", "nanoswarm"): ("a Nanoswarm for the post-plant", "Expect it on the spike: find it or bait it before "
+                                "defusing."),
+    ("attacker", "razorvine"): ("a Razorvine for their hit or the post-plant", "Expect it on the retake path: reveal "
+                                "it and shoot it out first."),
+    ("attacker", "shear"): ("a Shear on their flank", "It cuts a rotation in two: rotate as a pair, or another way."),
+    ("attacker", "trademark"): ("a Trademark on their flank", "Shoot it before rotating through, or Chamber knows."),
+    ("attacker", "sonic-sensor"): ("a Sonic Sensor on their flank", "Rotate past it quietly, or shoot it first."),
+    ("attacker", "barrier-mesh"): ("a Barrier Mesh", "It cuts a rotation or guards the plant: break it, or retake "
+                                   "from another side."),
+    ("attacker", "crosscut"): ("Veto's Crosscut", "He can teleport back to it for a fast flank or rotation: watch it "
+                               "when he disappears."),
+    ("attacker", "chokehold"): ("a Chokehold on their flank or the retake path", "Find and shoot it before going "
+                                "through."),
+    ("attacker", "interceptor"): ("an Interceptor", "It stops retake utility: destroy it before throwing yours."),
+    ("attacker", "barrier-orb"): ("a Barrier Orb wall", "It covers their hit or the plant: expect the plant behind it "
+                                  "and retake from the other side."),
+    ("attacker", "toxic-screen"): ("a Toxic Screen", "It splits the site for their hit: expect them to cross behind it; "
+                                   "hold the gaps or play the retake."),
+}
+LATE = {  # (side the opponent plays, time band) -> what the timing adds
+    ("defender", "20-40 s"): "It goes down mid-round, often after a rotation: a hit before then meets it unset.",
+    ("defender", "40 s+"): "It goes down late, for the retake: expect it after the plant.",
+    ("attacker", "40 s+"): "It goes down late, for the post-plant: expect it on the retake.",
+}
+
 
 def _counter(s: Spot, side: str) -> str:
-    """A suggestion for one of their own set-ups, with the count it rests on (the row above holds the rest)."""
-    action = COUNTER[(side, s.family)]
-    return f"{action[0].upper()}{action[1:-1]} ({s.rounds} of {s.of_rounds} rounds with {s.agent.title()})."
+    """A suggestion for one of their set-ups, from the ability, where it is, when it goes down and the count it
+    rests on."""
+    band, _ = s.timing
+    known = ABILITY_COUNTER.get((side, s.ability))
+    if known:
+        thing, action = known
+        text = f"Expect {thing} at {s.callout}, set {PHRASE[band]}. {action}"
+    else:
+        action = COUNTER[(side, s.family)]
+        text = f"{action[0].upper()}{action[1:]}"
+    if (side, band) in LATE:
+        text += " " + LATE[(side, band)]
+    return f"{text.rstrip('.')} ({s.rounds} of {s.of_rounds} rounds with {s.agent.title()})."
+
+
+TAG_HELP = {
+    "own": ("Not among the main set-ups of other teams playing this agent here (none within 6 m): "
+            "a habit of theirs that general preparation would miss."),
+    "standard": "They set it, and it is also a main set-up of other teams playing this agent here.",
+    "league": "A main set-up of other teams playing this agent here, which this team does not use. For comparison.",
+}
+
+
+def _key() -> str:
+    """What the three tags mean, above the list."""
+    return ('<div class="key"><span><span class="tag own">Their own</span> other teams rarely set it here: '
+            'prepare for it</span><span><span class="tag std">Standard</span> theirs, and usual across the league</span>'
+            '<span><span class="tag ref">League</span> usual elsewhere, not used by them</span></div>')
 
 
 def _share_bar(s: Spot, layer: str) -> str:
@@ -331,15 +424,15 @@ def _rows(r: Report) -> str:
             out.append(f'<div class="agent" data-agent="{s.agent}"><span class="agent-name">{html.escape(s.agent.title())}{thin}</span>'
                        f'<span class="agent-meta">{html.escape(who)}{" · " if who else ""}{meta}</span></div>')
         band, frac = s.timing
-        tag = {"own": '<span class="tag own">Their own</span>',
-               "standard": '<span class="tag std">Standard</span>',
-               "league": '<span class="tag ref">League</span>'}[it.layer]
+        tag = {"own": f'<span class="tag own" title="{TAG_HELP["own"]}">Their own</span>',
+               "standard": f'<span class="tag std" title="{TAG_HELP["standard"]}">Standard</span>',
+               "league": f'<span class="tag ref" title="{TAG_HELP["league"]}">League</span>'}[it.layer]
         who = "" if it.layer == "league" else " · " + " / ".join(s.players)
         toward = s.near.split(", ")[-1]
         num = (f'<span class="num ringed">{it.n}</span>' if it.layer == "league"
                else f'<span class="num f{FAMILIES.index(s.family)}">{it.n}</span>')
         counter = (f'<div class="counter"><b>Counter idea:</b> {html.escape(_counter(s, r.side))}</div>'
-                   if it.layer == "own" else "")
+                   if it.layer != "league" else "")
         out.append(
             f'<div class="row fam{FAMILIES.index(s.family)} layer-{it.layer}" {_attrs(it)}>'
             f'{num}<div class="what"><div class="ab">{html.escape(s.label)}{tag}</div>'
@@ -392,17 +485,34 @@ def _filters(r: Report) -> str:
 
 
 def _op_positions(r: Report) -> np.ndarray:
-    return np.array([[float(a) for a in _uv(r.map_name, o.x, o.y)] for o in r.op.spots])
+    return np.array([[float(c) for c in _uv(r.map_name, a.x, a.y)] for a in r.op.angles])
+
+
+def _angle_name(a: utility.OpAngle) -> str:
+    return f"{a.frm}, inside" if a.frm == a.to else f"{a.frm} \u2192 {a.to}"
 
 
 def _op_markers(r: Report) -> str:
+    """One arrow per angle, from the shooter's named location to the victims'. Named locations only: no recorded
+    position is drawn."""
     out = []
-    for k, o in enumerate(r.op.spots, 1):
-        u, v = (float(a) for a in _uv(r.map_name, o.x, o.y))
+    for k, a in enumerate(r.op.angles, 1):
+        u, v = (float(c) for c in _uv(r.map_name, a.x, a.y))
+        tu, tv = (float(c) for c in _uv(r.map_name, a.vx, a.vy))
+        arrow = ""
+        length = math.hypot(tu - u, tv - v)
+        if length > 2 * MARKER_R:
+            ex, ey = (tu - u) / length, (tv - v) / length
+            sx, sy = u + ex * MARKER_R * 1.3, v + ey * MARKER_R * 1.3
+            hx, hy = tu - ex * 3.2, tv - ey * 3.2  # stop short of the name written at the victims' location
+            w = 1.6
+            arrow = (f'<line class="opline" x1="{sx:.1f}" y1="{sy:.1f}" x2="{hx - ex * 2:.1f}" y2="{hy - ey * 2:.1f}"/>'
+                     f'<path class="ophead" d="M{hx:.1f} {hy:.1f} L{hx - ex * 2.6 - ey * w:.1f} {hy - ey * 2.6 + ex * w:.1f} '
+                     f'L{hx - ex * 2.6 + ey * w:.1f} {hy - ey * 2.6 - ex * w:.1f} Z"/>')
         d = MARKER_R * 1.15
-        out.append(f'<g class="opspot"><path class="opmark" d="M{u:.1f} {v - d:.1f} L{u + d:.1f} {v:.1f} '
+        out.append(f'<g class="opspot">{arrow}<path class="opmark" d="M{u:.1f} {v - d:.1f} L{u + d:.1f} {v:.1f} '
                    f'L{u:.1f} {v + d:.1f} L{u - d:.1f} {v:.1f} Z"/>'
-                   f'<text class="opnum" x="{u:.1f}" y="{v + 1.2:.1f}">O{k}</text></g>')
+                   f'<text class="opnum" x="{u:.1f}" y="{v + 1.2:.1f}">A{k}</text></g>')
     return "".join(out)
 
 
@@ -416,31 +526,41 @@ def _operator(r: Report, href: str, box) -> str:
         return (head + f'<p class="plain">No player held an Operator at the end of the buy phase in more than one of '
                 f'these {op.rounds} {word} rounds. League, same map and side: {op.league_share:.1%} of player-rounds.</p>')
     x0, y0, w, h = box
-    holders = "".join(
-        f'<div class="oprow"><div class="what"><div class="ab">{html.escape(hd["name"])}</div>'
-        f'<div class="sub">{html.escape(", ".join(a.title() for a in hd["agents"]))}</div></div>'
-        f'<div class="share"><div class="bar"><span style="width:{hd["op_rounds"] / hd["rounds"] * 100:.0f}%;'
-        f'"></span></div><div class="frac"><b>{hd["op_rounds"] / hd["rounds"]:.0%}</b> '
-        f'<span>{hd["op_rounds"]}/{hd["rounds"]}</span></div></div>'
-        f'<div class="when"><div>{hd["kills"]} kills</div><div class="sub">with the Operator</div></div></div>'
-        for hd in op.holders)
-    spots = "".join(
-        f'<div class="oprow spot-row"><span class="opn">O{k}</span><div class="what"><div class="ab">{html.escape(o.callout)}</div>'
-        f'<div class="sub">{html.escape(o.near.split(", ")[-1])}</div></div>'
-        f'<div class="when"><div>{o.kills} kills · {o.rounds} rounds</div><div class="sub">'
-        f'{html.escape(" / ".join(o.players))} · {o.timing[1]:.0%} of kills {PHRASE[o.timing[0]].replace("before the round starts", "in the buy phase")}</div></div></div>'
-        for k, o in enumerate(op.spots, 1)) or '<p class="sub empty-f">No kill position repeats often enough to list.</p>'
+
+    def holder(hd: dict) -> str:
+        n = hd["kills"]
+        opening = hd.get("opening", 0)
+        t_med = hd.get("t_med", float("nan"))
+        when = (f'<div>{n} {"kill" if n == 1 else "kills"} \u00b7 {opening} opening</div>'
+                f'<div class="sub">median {utility.clock(t_med)} into the round</div>' if n and t_med == t_med
+                else '<div>No kills</div><div class="sub">with the Operator</div>')
+        return (f'<div class="oprow"><div class="what"><div class="ab">{html.escape(hd["name"])}</div>'
+                f'<div class="sub">{html.escape(", ".join(a.title() for a in hd["agents"]))}</div></div>'
+                f'<div class="share"><div class="bar"><span style="width:{hd["op_rounds"] / hd["rounds"] * 100:.0f}%;'
+                f'"></span></div><div class="frac"><b>{hd["op_rounds"] / hd["rounds"]:.0%}</b> '
+                f'<span>{hd["op_rounds"]}/{hd["rounds"]}</span></div></div><div class="when">{when}</div></div>')
+
+    holders = "".join(holder(hd) for hd in op.holders)
+    angles = "".join(
+        f'<div class="oprow spot-row"><span class="opn">A{k}</span><div class="what"><div class="ab">{html.escape(_angle_name(a))}</div>'
+        f'<div class="sub">{html.escape(" / ".join(a.players))}</div></div>'
+        f'<div class="when"><div>{a.kills} kills \u00b7 {a.rounds} rounds</div><div class="sub">'
+        f'{a.opening} opening \u00b7 median {utility.clock(a.t_med)}</div></div></div>'
+        for k, a in enumerate(op.angles, 1)) or (
+        f'<p class="sub empty-f">No angle repeats often enough to list (at least {utility.OP_ANGLE_KILLS} kills from one '
+        'place into another, in 2 or more rounds).</p>')
+    league = (f"League here: {op.league_opening:.0%} of Operator kills open the round"
+              if op.league_opening == op.league_opening else "")
     listing = f"""<section class="list"><div class="listhead"><b>Who holds it</b>
-    <span>Rounds with an Operator at the end of the buy phase</span></div>{holders}
-    <div class="agent"><span class="agent-name">Where it kills</span><span class="agent-meta">League rate here:
-    {op.league_share:.1%} of player-rounds</span></div>{spots}</section>"""
-    if not op.spots:  # nothing to draw: the list alone
+    <span>Rounds with it after the buy phase · league here {op.league_share:.1%}</span></div>{holders}
+    <div class="agent"><span class="agent-name">Angles it kills from</span><span class="agent-meta">{league}</span></div>{angles}</section>"""
+    if not op.angles:  # nothing to draw: the list alone
         return f'{head}<div class="grid solo" style="grid-template-columns:minmax(0,1fr);max-width:760px">{listing}</div>'
     return f"""{head}
 <div class="grid solo">
-  <section class="screen"><div class="cap"><b>{r.map_name.title()}, where the Operator gets its kills</b>
-    <span>Killer position at the kill</span></div>
-    <div class="mapwrap"><svg viewBox="{x0} {y0} {w} {h}" role="img" aria-label="Operator kill positions on {r.map_name.title()}">
+  <section class="screen"><div class="cap"><b>{r.map_name.title()}, the angles its kills come from</b>
+    <span>Shooter's location to the victims'</span></div>
+    <div class="mapwrap"><svg viewBox="{x0} {y0} {w} {h}" role="img" aria-label="Operator angles on {r.map_name.title()}">
       <image href="{href}" x="{x0}" y="{y0}" width="{w}" height="{h}"/>
       <g>{_site_letters(r.map_name)}</g><g>{_callout_labels(r.map_name, box, _op_positions(r))}</g><g>{_op_markers(r)}</g></svg></div></section>
   {listing}
@@ -528,7 +648,7 @@ svg { width:100%; height:auto; display:block; }
 .spot { cursor:pointer; transition:opacity .15s; }
 .dim .spot:not(.hot) { opacity:.18; }
 .spot.hot .disc, .spot.hot .ring { stroke:#fff; stroke-width:.8; }
-.opmark { fill:#eef1f3; stroke:#111316; stroke-width:.6; } .opnum { font-size:2.9px; font-weight:700; fill:#0b0d0f; text-anchor:middle; }
+.opmark { fill:#eef1f3; stroke:#111316; stroke-width:.6; } .opline { stroke:#eef1f3; stroke-width:.55; } .ophead { fill:#eef1f3; } .opnum { font-size:2.9px; font-weight:700; fill:#0b0d0f; text-anchor:middle; }
 .list { padding:4px 0 10px; }
 .listhead { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:14px 18px 6px; }
 .listhead b { font:600 17px var(--head); } .listhead span { color:var(--ink-3); font-size:14px; text-align:right; }
@@ -559,6 +679,9 @@ svg { width:100%; height:auto; display:block; }
 .counter { grid-column:2 / -1; font-size:14.5px; color:var(--ink-2); margin:0 0 2px; }
 .counter b { color:var(--ink); font-weight:600; }
 .empty-f { padding:16px 18px; color:var(--ink-3); }
+.key { display:flex; flex-wrap:wrap; gap:6px 18px; padding:2px 18px 10px; font-size:13.5px; color:var(--ink-2); }
+.key .tag { margin:0 6px 0 0; }
+.brief, .printonly { display:none; }
 .hide { display:none !important; }
 h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; margin:52px 0 14px; }
 .opnote { color:var(--ink-2); margin:-4px 0 16px; max-width:75ch; }
@@ -584,18 +707,46 @@ h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; m
   .oprow, .oprow.spot-row { grid-template-columns:minmax(0,1fr); } .head { flex-direction:column; } }
 @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 @media print {
-  @page { size:A4 landscape; margin:8mm; }
+  @page { size:A4 landscape; margin:9mm 10mm; }
   :root, :root[data-theme] { color-scheme:light; }
-  body { font-size:11px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-  .top, .filters, .print, .tip, .theme { display:none !important; }
+  body { font-size:10.5px; line-height:1.4; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .top, .filters, .print, .tip, .theme, .noprint { display:none !important; }
+  .printonly { display:block !important; }
   main, .embedded main { max-width:none; padding:0; }
-  h1 { font-size:24px; } .figs b { font-size:22px; } .figs > div { padding-block:8px; } .finding { margin:12px 0; }
-  .finding .lead { font-size:15px; } h2 { font-size:18px; margin:18px 0 8px; break-after:avoid; }
-  .grid { grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); border-top:1px solid var(--steel); border-radius:8px; }
-  .screen { position:static; border-radius:7px 0 0 7px; }
-  .mapwrap svg { max-height:105mm; width:auto; max-width:100%; margin:0 auto; }
-  .row, .oprow, .stat, .agent, .figs { break-inside:avoid; }
-  .stats { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .brief { display:flex !important; justify-content:space-between; align-items:baseline; border-bottom:2px solid #0b0d0f;
+    padding-bottom:4px; margin-bottom:8px; font:700 11px var(--head); letter-spacing:.08em; text-transform:uppercase; }
+  .brief span { font-weight:500; letter-spacing:.02em; color:#39414a; }
+  .ctx { display:none; }
+  h1 { font-size:22px; } .subtitle { margin-top:3px; font-size:10.5px; }
+  .figs { grid-template-columns:repeat(4,minmax(0,1fr)); margin-top:8px; }
+  .figs > div, .figs > div + div { padding:5px 12px; border-left:1px solid var(--line); border-top:0; }
+  .figs > div:first-child { border-left:0; padding-left:0; }
+  .figs b { font-size:19px; } .figs span { margin-top:2px; } .figs small { font-size:10px; }
+  .finding { margin:8px 0 10px; padding:6px 0 6px 10px; border-left:3px solid var(--alarm); max-width:none; }
+  .finding .lead { font-size:13.5px; } .finding .note { margin-top:3px; font-size:10.5px; }
+  h2 { font-size:15px; margin:14px 0 6px; break-after:avoid; }
+  .grid { grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); border:1px solid var(--line); border-radius:6px; }
+  .grid.solo { border:1px solid var(--line); }
+  .screen { position:static; background:#fff; color:#39414a; border-radius:6px 0 0 6px; border-right:1px solid var(--line);
+    break-inside:avoid; }
+  .cap { color:#5b646d; padding:8px 10px 0; font-size:10.5px; } .cap b { color:#0b0d0f; }
+  .mapwrap { padding:4px 8px 8px; }
+  .mapwrap svg { max-height:118mm; width:auto; max-width:100%; margin:0 auto; }
+  .mapwrap image { filter:invert(1) brightness(1.04); }
+  .co { fill:#4a525a; } .siteletter { fill:#d0d4d8; }
+  .ring { fill:#fff; fill-opacity:1; stroke:#5b646d; } .ringnum { fill:#39414a; }
+  .disc { stroke:#fff; } .disc.std { stroke:#0b0d0f; }
+  .leader { stroke:#5b646d; } .anchor { fill:#5b646d; } .halo { fill-opacity:.18; }
+  .opmark { fill:#0b0d0f; stroke:#fff; } .opnum { fill:#fff; } .opline { stroke:#0b0d0f; } .ophead { fill:#0b0d0f; }
+  .listhead { padding:8px 12px 4px; } .listhead b { font-size:13px; } .listhead span { font-size:10px; }
+  .key { padding:2px 12px 6px; font-size:10px; gap:4px 14px; } .key .tag { font-size:9.5px; padding:2px 5px; }
+  .agent { padding:8px 12px 2px; } .agent-name { font-size:12.5px; } .agent-meta { font-size:10px; }
+  .row { grid-template-columns:20px minmax(0,1fr) 84px 92px; gap:8px; padding:5px 12px; }
+  .num { width:18px; height:18px; font-size:10px; } .tag { font-size:9.5px; padding:2px 5px; }
+  .sub, .frac, .when { font-size:10px; } .counter { font-size:10px; }
+  .oprow { padding:5px 12px; } .oprow.spot-row { grid-template-columns:26px minmax(0,1.2fr) minmax(0,1.6fr); }
+  .row, .oprow, .agent, .figs, .finding, .key { break-inside:avoid; }
+  .printfoot { margin-top:10px; padding-top:5px; border-top:1px solid var(--line); color:#5b646d; font-size:9.5px; }
 }
 """
 
@@ -703,6 +854,7 @@ def render(r: Report, floor_href: str | None = None, embedded: bool = False) -> 
 <body{' class="embedded"' if embedded else ''}>
 <header class="top"><div class="brand">Carryover<span>VALORANT utility scouting</span></div>{THEME_TOGGLE}</header>
 <main>
+<div class="brief">Carryover scouting brief<span>{html.escape(r.title)} \u00b7 {r.map_name.title()} \u00b7 {word.title()}</span></div>
 <div class="head"><div><p class="ctx">{html.escape(r.kicker)} · {r.map_name.title()} · {word}</p>
 <h1>{html.escape(r.title)}</h1><p class="subtitle">{html.escape(r.subtitle)}</p></div>
 <button type="button" class="print" title="Print, or save as PDF from the print dialog">Print or save PDF</button></div>
@@ -715,13 +867,15 @@ def render(r: Report, floor_href: str | None = None, embedded: bool = False) -> 
       <image href="{href}" x="{x0}" y="{y0}" width="{w}" height="{h}"/>
       <g>{_site_letters(r.map_name)}</g><g>{_callout_labels(r.map_name, box, _marker_positions(r)[1] if r.items else None)}</g><g>{_markers(r)}</g></svg></div></section>
   <section class="list"><div class="listhead"><b>Set-ups by agent</b>
-    <span>Share of {word} rounds with that agent</span></div>{_rows(r)}
+    <span>Share of {word} rounds with that agent</span></div>{_key() if r.items else ""}{_rows(r)}
     <div class="empty-f hide" id="fempty">No set-up matches these filters.</div></section>
 </div>
 {_operator(r, href, box)}
-{check}
+<section class="noprint">{check}
 {'<h2>How far to trust it</h2><div class="stats">' + trust + '</div>' if trust else ''}
-<h2>Evidence and method</h2><ul class="evidence">{evidence}</ul>
+<h2>Evidence and method</h2><ul class="evidence">{evidence}</ul></section>
+<p class="printfoot printonly">{html.escape(r.subtitle)} Positions are where the utility was cast from (GRID records the caster).
+Counter ideas are suggestions drawn from the numbers, not tested plays. Method and trust figures are on the online report.</p>
 </main>
 <div class="tip" id="tip"></div>
 <script type="application/json" id="tipdata">{_tooltip_data(r)}</script>
@@ -786,33 +940,42 @@ def _evidence(pr: pd.DataFrame, casts: pd.DataFrame, extra: list[str], side: str
         f"marked League standard when a reference set-up of the same ability lies within {2 * SPOT_RADIUS // 100} m.",
         "Positions are where the ability was cast from: GRID records the caster, not the landing point. "
         "Measured median position error at the moment of an event: under 1 m.",
-        f"Operator: rounds where a player held it at the end of the buy phase; kill positions read at the kill itself, "
-        f"grouped within {utility.OP_RADIUS // 100} m (at least {utility.OP_MIN_KILLS} kills in 2 or more rounds).",
-        "Counter ideas are suggestions drawn from the set-up's numbers, not tested plays.",
+        "Operator: rounds where a player held it at the end of the buy phase. An angle is the named location of the "
+        "shooter and of the victim, both read at the kill, kept with at least "
+        f"{utility.OP_ANGLE_KILLS} kills in 2 or more rounds; the map draws it between the two named locations. "
+        "An opening kill is the first kill of the round; times run from the end of the buy phase.",
+        "Counter ideas are written per ability and side, then placed with the set-up's location, timing and count. They are suggestions, not tested plays.",
         "Floor plan drawn from where players stood in these matches; location names from the community callout list. "
         "No game art is used.",
     ]
 
 
 def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender") -> tuple[str, str]:
-    mine = [it.spot for it in items if it.layer != "league"]
+    """The one thing to prepare for, then why it matters: is it their own habit or the league's."""
+    mine = [it for it in items if it.layer != "league"]
     if not mine:
         return "No placeable utility set-up reached the threshold.", ""
     # Rank by the lower end of the 95% interval of the share, so 3 of 5 rounds does not outrank 30 of 40.
-    top = max(mine, key=lambda s: (evaluate.wilson(s.rounds, s.of_rounds)[0], s.rounds))
-    band, frac = top.timing
-    lead = (f"{subject} sets {top.agent.title()}'s {top.label} at {top.callout} on {map_name.title()} in "
-            f"{top.share:.0%} of {utility.SIDES[side]} rounds with that agent ({top.rounds} of {top.of_rounds}), {frac:.0%} of casts "
-            f"{PHRASE[band]}.")
-    own = [it.spot for it in items if it.layer == "own"]
-    if own:
-        o = max(own, key=lambda s: (evaluate.wilson(s.rounds, s.of_rounds)[0], s.rounds))
-        note = (f"Not a league standard: {o.label} ({o.agent.title()}) at {o.callout}, "
-                f"{o.rounds} of {o.of_rounds} rounds. {len(own)} of their {len(mine)} set-ups are their own.")
+    def rank(it: Item):
+        return evaluate.wilson(it.spot.rounds, it.spot.of_rounds)[0], it.spot.rounds
+    top = max(mine, key=rank)
+    s = top.spot
+    band, frac = s.timing
+    word = utility.SIDES[side]
+    lead = (f"Expect {s.agent.title()}'s {s.label} at {s.callout}: {subject} set it in {s.rounds} of {s.of_rounds} "
+            f"{word} rounds with {s.agent.title()} on {map_name.title()}, {frac:.0%} of casts {PHRASE[band]}.")
+    own = [it for it in mine if it.layer == "own"]
+    count = f"{len(own)} of their {len(mine)} set-ups are their own." if len(mine) > 1 else ""
+    if top.layer == "own":
+        note = f"Other teams rarely set it there, so general preparation would miss it. {count}"
+    elif own:
+        o = max(own, key=rank).spot
+        note = (f"That one is a league standard. Their strongest own set-up: {o.label} ({o.agent.title()}) at "
+                f"{o.callout}, {o.rounds} of {o.of_rounds} rounds. {count}")
     else:
-        note = ("Their only set-up matches a league standard for this agent." if len(mine) == 1 else
-                f"All {len(mine)} of their set-ups match league standards for these agents.")
-    return lead, note
+        note = ("It is a league standard, and so is everything else they set: prepare the usual answers."
+                if len(mine) > 1 else "It is a league standard: prepare the usual answer.")
+    return lead, note.strip()
 
 
 def _league_rounds(map_name: str, side: str, before: str | None) -> pd.DataFrame:
@@ -864,7 +1027,7 @@ def roster_report(players: list[str], map_name: str, before: str, check_team: st
     teams = utility.team_names()
     came_from = pr.groupby("team_id").series_id.nunique().sort_values(ascending=False)
     roster = ", ".join(str(pn.get(i, i)) for i in ids)
-    lead, note = _lead("This roster", map_name, items, side)
+    lead, note = _lead("these players", map_name, items, side)
     n_own = sum(it.layer == "own" for it in items)
     report = Report(
         kicker="New roster scouting", title=roster,

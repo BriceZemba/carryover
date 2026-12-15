@@ -263,6 +263,16 @@ button, select, input { font:inherit; color:inherit; }
 .intro { padding-top:clamp(28px,4vw,52px); }
 h1 { font:600 clamp(32px,4.6vw,52px)/1.05 var(--head); letter-spacing:-.025em; margin:0; max-width:18em; }
 .lede { color:var(--ink-2); font-size:17px; margin:14px 0 26px; max-width:68ch; }
+.steps { list-style:none; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; margin:0 0 22px; padding:0;
+  border-top:1px solid var(--line); border-bottom:1px solid var(--line); counter-reset:step; }
+.steps li { padding:14px 20px 14px 0; counter-increment:step; display:grid; grid-template-columns:30px minmax(0,1fr); gap:0 10px; }
+.steps li + li { padding-left:20px; border-left:1px solid var(--line); }
+.steps li::before { content:counter(step); width:26px; height:26px; border-radius:50%; background:var(--ink); color:var(--bg);
+  display:flex; align-items:center; justify-content:center; font:700 13px var(--head); grid-row:span 2; }
+.steps b { font:600 16px/1.3 var(--head); } .steps span { color:var(--ink-2); font-size:15px; }
+.steps .own { color:var(--own); font-weight:600; }
+@media (max-width:820px) { .steps { grid-template-columns:minmax(0,1fr); } .steps li + li { padding-left:0; border-left:0;
+  border-top:1px solid var(--line); } }
 .picker { display:flex; flex-wrap:wrap; gap:18px 26px; align-items:flex-end; background:var(--steel); border-radius:8px; padding:18px 20px; }
 .group { display:flex; flex-direction:column; gap:8px; }
 .group > label, .group > span { font-size:14px; font-weight:500; color:var(--ink-2); }
@@ -317,6 +327,14 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
   <h1>Where will they set up, and who holds the Operator?</h1>
   <p class="lede">Pick an opponent, a side and a map. For a team that changed players, the report is built from each
   player's history on their previous teams, with the league's standard set-ups as reference and the measured trust beside it.</p>
+  <ol class="steps" aria-label="How it works">
+    <li><b>Choose the opponent</b><span>A new roster is read from each player's past teams; an established team from its own
+      matches. Search by team or player at the top.</span></li>
+    <li><b>Read the map</b><span>Coloured markers are their set-ups. <span class="own">Their own</span> means other teams
+      rarely do it: that is what to prepare for. Grey rings are the league's usual set-ups.</span></li>
+    <li><b>Prepare the answer</b><span>Each set-up has a counter idea; the Operator part shows who holds it, the angles and
+      the timing. Print the brief for the team.</span></li>
+  </ol>
   <div class="picker">
     <div class="group"><span id="model">Opponent</span>
       <div class="seg" id="mode" role="group" aria-labelledby="model">
