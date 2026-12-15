@@ -23,7 +23,7 @@ Built for the Cloud9 x JetBrains: Sky's The Limit Hackathon 2026, Category 1 (VA
 
 | Criterion | The question | Where to look |
 |---|---|---|
-| Technological Implementation | How thoroughly and skilfully does the project use JetBrains tools? Is it a working, non-trivial implementation? | [JetBrains tools](#jetbrains-tools), [How it works](#how-it-works) (pipeline diagram and the numbers behind it), the shared run configurations in `.idea/runConfigurations/`, 20 tests in `tests/`, 18 of them written by Junie, [AI_WORKLOG.md](AI_WORKLOG.md) |
+| Technological Implementation | How thoroughly and skilfully does the project use JetBrains tools? Is it a working, non-trivial implementation? | [JetBrains tools](#jetbrains-tools), [How it works](#how-it-works) (pipeline diagram and the numbers behind it), the shared run configurations in `.idea/runConfigurations/`, 32 tests in `tests/`, 30 of them written by Junie, [AI_WORKLOG.md](AI_WORKLOG.md) |
 | Design | Is it a complete, coherent product experience, not just a technical proof of concept? | The [live demo](https://carryover-ten.vercel.app): one flow from finding the opponent to a printable briefing, light and dark themes, works on a phone; [What a coach gets](#what-a-coach-gets) and the screenshots above |
 | Potential Impact | Is there a credible, specific case for a real problem and audience, solved as demonstrated? | [Why it matters](#why-it-matters) (40 of the 74 teams that played in 2026 took in two or more new players), [What Category 1 asks, and where the report answers it](#what-category-1-asks-and-where-the-report-answers-it), [What we measured](#what-we-measured) (held-out results, backtest on 40 reshuffled rosters on both sides, Cloud9 GC case) |
 | Quality of the Idea | How creative and novel is it, and how does it differ from existing concepts? | [How it differs](#how-it-differs) |
@@ -117,7 +117,7 @@ flowchart LR
   G --> H[check_site guard, then hosting]
 ```
 
-In numbers: 857 series cached and checked against the official scores (2,080 of 2,081 games), 820 players on 160 teams, 233 team changes, a held-out evaluation on 2026 moves, a backtest on 40 reshuffled rosters on each side, 1,237 reports built by one command (`python -m carryover.site --workers 6`; computed reports are kept, so a change of layout re-renders the whole site without recomputing), about 4,200 lines of Python, 20 tests, and two guards that fail the build if data could leak (`tools/check_no_data.py` for the repository, `tools/check_site.py` for the hosted site).
+In numbers: 857 series cached and checked against the official scores (2,080 of 2,081 games), 820 players on 160 teams, 233 team changes, a held-out evaluation on 2026 moves, a backtest on 40 reshuffled rosters on each side, 1,237 reports built by one command (`python -m carryover.site --workers 6`; computed reports are kept, so a change of layout re-renders the whole site without recomputing), about 4,200 lines of Python, 32 tests, and two guards that fail the build if data could leak (`tools/check_no_data.py` for the repository, `tools/check_site.py` for the hosted site).
 
 1. **Cache** (`carryover.cache`): reads the official GRID feeds and the ability supplement into per-series Parquet tables (rounds, player state at the end of the buy phase, ability casts with the caster's position, damage, kills). Rolled-back games, voided rounds and replayed rounds are handled. Rounds per game match the official scores in 2,080 of 2,081 games (`python tools/validate_cache.py`).
 2. **Positions at the event only**: measured against the supplement's 5 Hz positions, a position read at the moment of an event is off by under 1 m at the median, while a position carried over from an earlier event degrades quickly (median 0.8 m and 90th percentile 3.8 m at the event, against 4.7 m at the median once the last event is 1-2 s old; `python tools/position_accuracy.py`, [eval/position_accuracy.md](eval/position_accuracy.md)).
@@ -143,7 +143,7 @@ Method details: [docs/EVAL_PLAN.md](docs/EVAL_PLAN.md).
 | Tool | What it did in this project | Where to see it |
 |---|---|---|
 | PyCharm | Project, interpreter and source roots; shared run configurations for every step (Build cache, Validate cache, Position accuracy, Tests, Check no data, Evaluate, Backtest roster report, Scout Cloud9 GC); commits and pushes | `.idea/runConfigurations/` |
-| Junie (JetBrains Air) | Wrote 5 of the 6 test suites (18 of 20 tests): data reader and settings, cache parser, team-change detection, evaluation statistics, map and set-up helpers. Its tests caught a source change that broke two of them | `tests/`, [AI_WORKLOG.md](AI_WORKLOG.md) |
+| Junie (JetBrains Air) | Wrote 6 of the 7 test suites (30 of 32 tests): data reader and settings, cache parser, team-change detection, evaluation statistics, map and set-up helpers, and the report features (counter ideas, filters, place names hidden off the floor plan, Operator thresholds, the attack side and the hosted-site guard). Its tests caught a source change that broke two of them | `tests/`, [AI_WORKLOG.md](AI_WORKLOG.md) |
 
 Every AI-assisted step, with what was kept or fixed, is logged in [AI_WORKLOG.md](AI_WORKLOG.md).
 
