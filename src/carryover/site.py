@@ -579,6 +579,10 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
 .ask .sz { min-width:40px; min-height:40px; border:1px solid var(--line); border-radius:7px; background:var(--steel-2);
   font:600 18px/1 var(--body); cursor:pointer; color:var(--ink); }
 .ask .sz:focus-visible, .askgrip:focus-visible { outline:2px solid var(--alarm); outline-offset:2px; }
+.ask .handoff { display:block; margin-top:10px; padding:8px 11px; border:1px solid var(--alarm); border-radius:6px;
+  background:transparent; color:var(--ink); font:600 13px var(--body); cursor:pointer; }
+.ask .handoff:hover { background:var(--steel-2); }
+.ask .handoff:focus-visible { outline:2px solid var(--alarm); outline-offset:2px; }
 .askgrip { position:absolute; left:-6px; top:0; bottom:0; width:12px; cursor:ew-resize; touch-action:none; }
 .askgrip::after { content:""; position:absolute; left:4px; top:50%; height:48px; margin-top:-24px; width:4px; border-radius:2px;
   background:var(--line); }
@@ -874,8 +878,49 @@ function fromSlug(s) {
 }
 // ---- Ask the report: a chat on the report on screen ----
 const askPanel = $("#ask"), thread = $("#askthread"), askQ = $("#askq"), CODE_KEY = "carryover-code", CHAT_KEY = "carryover-chat";
-let chat = JSON.parse(sessionStorage.getItem(CHAT_KEY) || "[]");  // {slug, label, q, a, model, s, err, why}
+let chat = JSON.parse(sessionStorage.getItem(CHAT_KEY) || "[]");  // {slug, label, side, map, q, a, model, s, err, why}
 let busy = false;
+// sideWord:start
+function sideWord(text) {
+  const words = new Set(String(text).toLowerCase().normalize("NFD").split("")
+    .filter(ch => { const code = ch.charCodeAt(0); return code < 768 || code > 879; })
+    .join("").match(/[a-z]+/g) || []);
+  const attack = ["attack", "attacking", "attacker", "attackers", "offense", "offence", "attaque", "attaquant",
+    "attaquants", "ataque", "atacando", "atacante", "atacantes"].some(word => words.has(word));
+  const defense = ["defense", "defence", "defending", "defender", "defenders", "defensa", "defendiendo", "defensor",
+    "defensores", "defesa", "defendendo"].some(word => words.has(word));
+  return attack === defense ? null : attack ? "attack" : "defense";
+}
+// sideWord:end
+function neutralQuestion(text) {
+  const words = String(text).toLowerCase().normalize("NFD").split("")
+    .filter(ch => { const code = ch.charCodeAt(0); return code < 768 || code > 879; })
+    .join("").match(/[a-z]+/g) || [];
+  return words.every(word => sideWord(word) === null);
+}
+function previousNeutralQuestion(turns, index) {
+  const turn = turns[index];
+  for (let i = index - 1; i >= 0; i--) {
+    const earlier = turns[i];
+    if (earlier.slug === turn.slug && earlier.side === turn.side && earlier.map === turn.map && neutralQuestion(earlier.q))
+      return earlier.q;
+  }
+  return turn.q;
+}
+function handoffSide(turn, index, latest, currentSlug, currentMap, currentSide, hasCell) {
+  if (index !== latest || turn.pending || (!turn.a && !turn.err) || !turn.side || !turn.map ||
+      turn.slug !== currentSlug || turn.map !== currentMap || turn.side !== currentSide) return null;
+  const named = sideWord(turn.q);
+  if (!named || named === turn.side) return null;
+  const other = turn.side === "attack" ? "defense" : "attack";
+  return hasCell(other) ? other : null;
+}
+function sideCell(e, map, side) {
+  const current = state.side;
+  state.side = side;
+  try { return cell(e, map); }
+  finally { state.side = current; }
+}
 function askLock() { $("#asklock").hidden = Boolean(localStorage.getItem(CODE_KEY)); }
 function reportLabel() {
   const e = entry(); if (!e) return "";
@@ -943,8 +988,12 @@ function drawChat() {
     if (t.slug !== last) out.push('<div class="ctxline">' + escHtml(t.label) + "</div>");
     last = t.slug;
     out.push('<div class="msg user">' + escHtml(t.q) + "</div>");
+    const side = handoffSide(t, i, chat.length - 1, slug(), state.map, state.side,
+      target => Boolean(sideCell(entry(), t.map, target)));
     out.push('<div class="msg bot" data-i="' + i + '">' + (t.pending ? '<div class="wait"><span class="dots"><i></i><i></i><i></i></span>' +
-      'Reading the report <span class="timer" id="asktimer">0.0 s</span></div>' : botHtml(t)) + "</div>");
+      'Reading the report <span class="timer" id="asktimer">0.0 s</span></div>' : botHtml(t)) +
+      (side ? '<button type="button" class="handoff" data-handoff="' + i + '" data-side="' + side + '">Open the ' + side +
+        ' report and ask there</button>' : "") + "</div>");
   });
   thread.innerHTML = out.join("");
   $("#askchips").hidden = chat.length > 0;
@@ -956,11 +1005,42 @@ thread.addEventListener("click", async e => {
   const c = e.target.closest(".cite"); if (c) { if (c.dataset.slug === slug()) showRow(c.dataset.tag); return; }
   const m = e.target.closest(".msg.bot"); if (!m) return;
   const t = chat[Number(m.dataset.i)];
+  const handoff = e.target.closest("[data-handoff]");
+  if (handoff) { await openOtherSide(Number(handoff.dataset.handoff), handoff.dataset.side); return; }
   if (e.target.closest("[data-copy]")) {
     try { await navigator.clipboard.writeText(t.a); e.target.textContent = "Copied"; } catch (err) { e.target.textContent = "Select the text to copy"; }
   }
   if (e.target.closest("[data-retry]")) { askQ.value = t.q; chat.splice(Number(m.dataset.i), 1); ask(); }
 });
+async function openOtherSide(index, target) {
+  if (busy) return;
+  const turn = chat[index], side = handoffSide(turn, index, chat.length - 1, slug(), state.map, state.side,
+    candidate => Boolean(sideCell(entry(), turn.map, candidate)));
+  if (!side || side !== target) return;
+  const targetCell = sideCell(entry(), turn.map, side);
+  const targetSlug = teamLike() ? targetCell.slug : state.agents ? targetCell.agents_slug : targetCell.day_one_slug;
+  if (!targetSlug) return;
+  const question = previousNeutralQuestion(chat, index), frame = $("#report");
+  const context = {mode: state.mode, who: state.who, agents: state.agents};
+  const stillOnTarget = () => index === chat.length - 1 && chat[index] === turn && state.mode === context.mode &&
+    state.who === context.who && state.agents === context.agents && state.side === side && state.map === turn.map &&
+    slug() === targetSlug;
+  const targetSrc = "r/" + targetSlug + ".html";
+  const path = frame.contentDocument && frame.contentDocument.location.pathname;
+  const alreadyLoaded = frame.src.endsWith(targetSrc) && path && path.endsWith("/" + targetSrc);
+  const loaded = alreadyLoaded ? Promise.resolve(true) : new Promise(resolve => {
+    function onLoad() {
+      if (!stillOnTarget()) return resolve(false);
+      const path = frame.contentDocument && frame.contentDocument.location.pathname;
+      if (path && path.endsWith("/" + targetSrc)) return resolve(true);
+      frame.addEventListener("load", onLoad, {once:true});
+    }
+    frame.addEventListener("load", onLoad, {once:true});
+  });
+  state.side = side; state.map = turn.map; load();
+  if (!await loaded || !stillOnTarget()) return;
+  askQ.value = question; ask();
+}
 function showRow(tag) {  // a citation scrolls the report to that row and flashes it
   const d = $("#report").contentDocument; if (!d) return;
   let el = null;
@@ -980,7 +1060,7 @@ async function ask() {
   if (!q || !s || busy) return;
   // Follow-ups: the last answered turns on this same report go back with the question.
   const history = chat.filter(t => t.slug === s && t.a && !t.err).slice(-4).map(t => ({q: t.q, a: t.a}));
-  const turn = {slug: s, label: reportLabel(), q, pending: true};
+  const turn = {slug: s, label: reportLabel(), side: state.side, map: state.map, q, pending: true};
   chat.push(turn); busy = true; askQ.value = ""; drawChat();
   const t0 = performance.now();
   const tick = setInterval(() => { const el = document.getElementById("asktimer"); if (el) el.textContent = secs(performance.now() - t0); }, 100);
