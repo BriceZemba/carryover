@@ -316,6 +316,10 @@ has just changed players, how far each habit can be trusted. Nothing to install:
   patch. With a composition or patch chosen, each share is recounted over those rounds only (marked with *).</li>
   <li><b>Open Rounds to check on VOD</b> under a set-up: the latest games with it, and the round numbers, to confirm it
   on footage before the meeting.</li>
+  <li><b>Game plan (AI)</b> writes a one-page plan for the staff from the report on screen: three set-ups to prepare,
+  who to watch, and the rounds to review. <b>Player brief, translated (AI)</b> gives the report's content in English, French,
+  Spanish or Portuguese for the players. Both cite their rows, have every number checked against the report, and print.
+  They use the judges' access code, like <b>Ask the report</b>.</li>
   <li><b>Copy link to this report</b> gives the exact page to share with the staff. <b>Print or save PDF</b> on a report gives
   a two-page brief.</li>
 </ol>
@@ -580,6 +584,36 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
   background:var(--line); }
 .askgrip:hover::after, .askgrip.on::after { background:var(--alarm); }
 @media (max-width:700px) { .askgrip, .ask .sz { display:none; } }
+.actions { flex-wrap:wrap; justify-content:flex-end; }
+.copy[hidden] { display:none; }
+.doc { width:min(860px, calc(100vw - 32px)); max-height:calc(100vh - 48px); padding:0; border:1px solid var(--line); border-radius:12px;
+  background:var(--bg); color:var(--ink); box-shadow:0 24px 60px rgb(0 0 0 / .35); }
+.doc::backdrop { background:rgb(0 0 0 / .45); }
+.dochead { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding:18px 22px 10px;
+  border-bottom:1px solid var(--line); flex-wrap:wrap; }
+.dochead h2 { margin:2px 0 0; font:600 26px/1.15 var(--head); }
+.docctx { margin:0; color:var(--ink-3); font-size:14px; }
+.doctools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.doclang { display:flex; gap:6px; align-items:center; font-size:14px; color:var(--ink-2); } .doclang span { white-space:nowrap; flex:none; }
+.doclang select { min-height:44px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); padding:0 8px; font:inherit; }
+.doc .x { min-width:44px; min-height:44px; border:0; background:transparent; color:var(--ink); font-size:24px; cursor:pointer; }
+.docbody { padding:6px 22px 8px; overflow-y:auto; max-height:calc(100vh - 210px); line-height:1.55; }
+.docbody h3 { font:600 15px var(--body); text-transform:uppercase; letter-spacing:.06em; color:var(--alarm); margin:18px 0 6px; }
+.docbody ul { margin:0; padding-left:20px; } .docbody li { margin:6px 0; } .docbody p { margin:6px 0; }
+.docbody .cite { border:1px solid var(--line); background:var(--steel-2); color:var(--ink); border-radius:5px; padding:0 5px;
+  font:600 13px var(--body); cursor:pointer; }
+.docbody .wait { color:var(--ink-2); padding:24px 0; }
+.docbody .err { color:var(--own); }
+.docfoot { margin:0; padding:10px 22px 16px; color:var(--ink-3); font-size:13px; border-top:1px solid var(--line); }
+@media print {
+  body.docprint > *:not(#doc) { display:none !important; }
+  body.docprint #doc { position:static; display:block; width:auto; max-height:none; border:0; box-shadow:none; color:#000; background:#fff; }
+  body.docprint .docbody { max-height:none; overflow:visible; }
+  body.docprint .doctools { display:none !important; }
+  body.docprint #doc::backdrop { background:none; }
+  body.docprint #doc { margin:0; }
+  body.docprint .docbody .cite { border:0; background:none; padding:0; font-weight:400; }
+}
 @media print { .askbtn, .ask { display:none !important; } }
 @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style></head>
@@ -623,7 +657,9 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
       <label class="switch"><input type="checkbox" id="agents" aria-labelledby="agentst"><span></span></label>
       <div><div class="t" id="agentst"></div><div class="d" id="agentsd"></div></div>
     </div>
-    <div class="actions"><button type="button" class="copy" id="copy">Copy link to this report</button></div>
+    <div class="actions"><button type="button" class="copy aidoc" data-task="plan" hidden>Game plan (AI)</button>
+      <button type="button" class="copy aidoc" data-task="brief" hidden>Player brief, translated (AI)</button>
+      <button type="button" class="copy" id="copy">Copy link to this report</button></div>
   </div>
 </section>
 <div class="wrap"><iframe id="report" title="Scouting report" allow="fullscreen" allowfullscreen></iframe></div>
@@ -662,6 +698,18 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
     <p class="hint">Enter to send · Shift+Enter for a new line</p>
   </div>
 </aside>
+<dialog class="doc" id="doc" aria-labelledby="doctitle">
+  <header class="dochead"><div><p class="docctx" id="docctx"></p><h2 id="doctitle">Game plan</h2></div>
+    <div class="doctools noprint">
+      <label class="doclang"><span>Language</span><select id="doclang">
+        <option value="en">English</option><option value="fr">Français</option><option value="es">Español</option>
+        <option value="pt">Português</option></select></label>
+      <button type="button" class="copy" id="docprint">Print or save PDF</button>
+      <button type="button" class="copy" id="doccopy">Copy</button>
+      <button type="button" class="x" id="docclose" aria-label="Close">&times;</button></div></header>
+  <div class="docbody" id="docbody" aria-live="polite"></div>
+  <p class="docfoot" id="docfoot"></p>
+</dialog>
 <footer id="how"><div class="wrap">
   <p><b>How the numbers are made:</b> the data, the method and the trust figures are on their own page,
   <a href="method.html">How the numbers are made</a>. Only aggregates are shown; this demo is removed after the judging period.</p>
@@ -948,7 +996,86 @@ async function ask() {
   turn.s = performance.now() - t0; delete turn.pending; busy = false;
   save(); drawChat(); askQ.focus();
 }
-fetch("api/ask").then(r => r.ok ? r.json() : {}).then(d => { if (d.enabled) $("#askopen").hidden = false; }).catch(() => {});
+// ---- One-click documents: a game plan for the staff, the brief for the players in their language ----
+const DOC = {plan: {en: "Game plan", fr: "Plan de jeu", es: "Plan de juego", pt: "Plano de jogo"},
+             brief: {en: "Player brief", fr: "Brief joueurs", es: "Brief para jugadores", pt: "Briefing dos jogadores"}};
+const HEADS = {PREPARE: {en: "Prepare for", fr: "À préparer", es: "Preparar", pt: "Preparar"},
+               WATCH: {en: "Watch", fr: "À surveiller", es: "Vigilar", pt: "Observar"},
+               VOD: {en: "Rounds to review", fr: "Rounds à revoir", es: "Rondas para revisar", pt: "Rounds para rever"},
+               HEADLINE: {en: "In short", fr: "En bref", es: "En resumen", pt: "Em resumo"},
+               SETUPS: {en: "Their set-ups", fr: "Leurs set-ups", es: "Sus set-ups", pt: "Os set-ups deles"},
+               OPERATOR: {en: "Operator", fr: "Operator", es: "Operator", pt: "Operator"}};
+const docEl = $("#doc"), docBody = $("#docbody"), LANG_KEY = "carryover-lang";
+let docTask = "plan", docText = "", docBusy = false;
+$("#doclang").value = localStorage.getItem(LANG_KEY) || (["fr", "es", "pt"].find(l => (navigator.language || "").startsWith(l)) || "en");
+const cites = t => escHtml(t).replace(/\\[([A-Za-z]*\\d+|Op)\\]/g, '<button type="button" class="cite" data-tag="$1">$1</button>');
+function docHtml(text, lang) {
+  // Section headings come back in English capitals; lines starting with "-" become a list.
+  const out = []; let list = false;
+  for (const raw of String(text).split("\\n")) {
+    const line = raw.replace(/^[#*\\s]+|[*\\s]+$/g, "").trim();
+    const h = line.replace(/[:\\s]+$/, "").toUpperCase().replace("SET-UPS", "SETUPS");
+    if (HEADS[h]) { if (list) { out.push("</ul>"); list = false; } out.push("<h3>" + HEADS[h][lang] + "</h3>"); continue; }
+    if (!line) continue;
+    const item = raw.trim().match(/^[-•*]\\s+(.*)$/);
+    if (item) { if (!list) { out.push("<ul>"); list = true; } out.push("<li>" + cites(item[1].replace(/\\*\\*/g, "")) + "</li>"); }
+    else { if (list) { out.push("</ul>"); list = false; } out.push("<p>" + cites(line) + "</p>"); }
+  }
+  if (list) out.push("</ul>");
+  return out.join("");
+}
+async function makeDoc() {
+  const code = localStorage.getItem(CODE_KEY), s = slug(), lang = $("#doclang").value;
+  if (!code) { docEl.close(); askToggle(true); return; }
+  if (!s || docBusy) return;
+  localStorage.setItem(LANG_KEY, lang);
+  $("#doctitle").textContent = DOC[docTask][lang];
+  $("#docctx").textContent = reportLabel();
+  const cacheKey = "carryover-doc|" + s + "|" + docTask + "|" + lang, kept = sessionStorage.getItem(cacheKey);
+  if (kept) { const d = JSON.parse(kept); return showDoc(d, lang, d.s); }
+  docBusy = true; docText = "";
+  docBody.innerHTML = '<div class="wait">Writing from the report <span class="timer" id="doctimer">0.0 s</span></div>';
+  $("#docfoot").textContent = "";
+  const t0 = performance.now();
+  const tick = setInterval(() => { const el = document.getElementById("doctimer"); if (el) el.textContent = secs(performance.now() - t0); }, 100);
+  try {
+    const r = await fetch("api/ask", {method: "POST", headers: {"content-type": "application/json"},
+                                      body: JSON.stringify({slug: s, code, task: docTask, lang})});
+    const d = await r.json().catch(() => ({error: "No answer from the server."}));
+    if (r.status === 401) { localStorage.removeItem(CODE_KEY); askLock(); }
+    if (!r.ok) {
+      docBody.innerHTML = '<p class="err">' + escHtml(d.error || "Something went wrong.") + "</p>" +
+        (d.tried && d.tried.length ? '<ul class="why">' + d.tried.map(w => "<li>" + escHtml(w) + "</li>").join("") + "</ul>" : "");
+    } else {
+      d.s = performance.now() - t0;
+      sessionStorage.setItem(cacheKey, JSON.stringify(d));
+      showDoc(d, lang, d.s);
+    }
+  } catch (e) { docBody.innerHTML = '<p class="err">The assistant could not be reached.</p>'; }
+  finally { clearInterval(tick); docBusy = false; }
+}
+function showDoc(d, lang, ms) {
+  docText = d.answer;
+  docBody.innerHTML = docHtml(d.answer, lang);
+  $("#docfoot").textContent = "Written by " + (d.model === "Gemini" ? "Gemini" : "a free model on OpenRouter") + " in " + secs(ms) +
+    " from this report only; every number is checked against the report. Counter ideas are suggestions, not tested plays.";
+}
+document.querySelectorAll(".aidoc").forEach(b => b.addEventListener("click", () => {
+  docTask = b.dataset.task; if (!docEl.open) docEl.showModal(); makeDoc();
+}));
+$("#doclang").addEventListener("change", makeDoc);
+$("#docclose").addEventListener("click", () => docEl.close());
+$("#doccopy").addEventListener("click", async e => {
+  const text = $("#doctitle").textContent + " · " + $("#docctx").textContent + "\\n\\n" + docBody.innerText;
+  try { await navigator.clipboard.writeText(text); e.target.textContent = "Copied"; } catch (err) { e.target.textContent = "Select to copy"; }
+  setTimeout(() => { e.target.textContent = "Copy"; }, 1800);
+});
+$("#docprint").addEventListener("click", () => { document.body.classList.add("docprint"); window.print(); });
+window.addEventListener("afterprint", () => document.body.classList.remove("docprint"));
+docBody.addEventListener("click", e => { const c = e.target.closest(".cite"); if (c) { docEl.close(); showRow(c.dataset.tag); } });
+fetch("api/ask").then(r => r.ok ? r.json() : {}).then(d => {
+  if (d.enabled) { $("#askopen").hidden = false; document.querySelectorAll(".aidoc").forEach(b => { b.hidden = false; }); }
+}).catch(() => {});
 state = fromSlug(location.hash.slice(1)) || fromSlug(MENU.case) || {mode:"roster", who:null, side:"defense", map:null, agents:true};
 if (!state.who) state.who = options()[0][0];
 load(Boolean(location.hash.slice(1)));

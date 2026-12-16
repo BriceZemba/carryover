@@ -41,6 +41,33 @@ const SYSTEM = [
   "7. At most 120 words, plain sentences, no headings, no tables.",
 ].join("\n");
 
+// Documents written in one click from the same REPORT, with the same rules. Section headings stay in English
+// capitals so the page can lay them out; the lines are written in the chosen language.
+const LANGS = {en: "English", fr: "French", es: "Spanish", pt: "Portuguese"};
+const TASKS = {
+  plan: lang => [
+    "Write a game plan for the coaching staff from the REPORT only, for the match against this team on this map and side.",
+    "Use exactly three sections, in this order, each heading alone on its line: PREPARE, WATCH, VOD.",
+    "PREPARE: the three set-ups to prepare a plan against, most important first (their own before standard). One line each,",
+    "starting with \"- \": what, where, the figures as written in the REPORT, when it is set, the tag, and the counter idea in",
+    "a few words, called a suggestion.",
+    "WATCH: two or three lines starting with \"- \" on the players or the Operator to watch: who, how often, when, with tags.",
+    "VOD: up to three lines starting with \"- \" naming the games and round numbers to review first, with tags.",
+    `Headings stay in English capitals. Write every line in ${LANGS[lang]}. At most about two hundred words. No other text.`,
+  ].join("\n"),
+  brief: lang => [
+    `Write the brief for the players in ${LANGS[lang]}, from the REPORT only: the content of the report, translated, not new advice.`,
+    "Use exactly three sections, in this order, each heading alone on its line: HEADLINE, SETUPS, OPERATOR.",
+    "HEADLINE: the report's headline, in one or two sentences.",
+    "SETUPS: one line per set-up tag of the REPORT that is not a league reference, starting with \"- \", in tag order: the",
+    "ability and agent, the place, the figures, when it is set, and its counter idea, called a suggestion. End with the tag.",
+    "OPERATOR: one or two lines starting with \"- \" from the [Op] and angle lines, with their tags.",
+    "Keep every number, player name, agent, ability and place name exactly as written (place names such as C Site stay in",
+    `English). Headings stay in English capitals. At most about three hundred and fifty words. No other text.`,
+  ].join("\n"),
+};
+const made = new Map();  // slug|task|lang -> checked document, for 6 hours on this server instance
+
 // ---- helpers (exported for the tests) -----------------------------------------------------------------
 
 function numbers(text) {
@@ -165,12 +192,12 @@ function prompt(facts, question, history = []) {
 }
 
 // One service: its answer, checked; one correction round if it holds a figure or tag that is not in the report.
-async function attempt(name, call, facts, question, user, known) {
+async function attempt(name, call, facts, question, user, known, system = SYSTEM) {
   try {
-    let text = await call(SYSTEM, user);
+    let text = await call(system, user);
     let bad = [...unsupportedNumbers(text, facts, known), ...badTags(text, facts).map(t => `[${t}]`)];
     if (bad.length) {
-      text = await call(SYSTEM, `${user}\n\nYour previous answer used ${bad.join(", ")}, which the REPORT does not contain. ` +
+      text = await call(system, `${user}\n\nYour previous answer used ${bad.join(", ")}, which the REPORT does not contain. ` +
                                   "Answer again using only figures and tags written in the REPORT.");
       bad = [...unsupportedNumbers(text, facts, known), ...badTags(text, facts).map(t => `[${t}]`)];
     }
@@ -183,8 +210,9 @@ async function attempt(name, call, facts, question, user, known) {
 
 // The services are tried in order, but the next one starts as soon as the previous fails or after HEDGE_MS
 // without an answer, so a slow service costs seconds, not the whole wait. The first checked answer wins.
-function answer(facts, question, providers = PROVIDERS, {history = [], hedgeMs = HEDGE_MS, deadlineMs = DEADLINE_MS} = {}) {
-  const user = prompt(facts, question, history);
+function answer(facts, question, providers = PROVIDERS,
+                {history = [], hedgeMs = HEDGE_MS, deadlineMs = DEADLINE_MS, system = SYSTEM, task = null} = {}) {
+  const user = task ? `REPORT\n${facts}\n\nTASK\n${task}` : prompt(facts, question, history);
   const known = [question, ...history.map(t => t.q)].join("\n");
   const tried = [];
   return new Promise(resolve => {
@@ -197,7 +225,7 @@ function answer(facts, question, providers = PROVIDERS, {history = [], hedgeMs =
       running += 1;
       clearTimeout(hedge);
       if (next < providers.length) hedge = setTimeout(launch, hedgeMs);
-      attempt(name, call, facts, question, user, known).then(r => {
+      attempt(name, call, facts, question, user, known, system).then(r => {
         running -= 1;
         if (done) return;
         if (r.text) return finish({answer: r.text, model: name, tried});
@@ -219,11 +247,17 @@ module.exports = async function handler(req, res) {
   if (req.method === "GET") return res.status(200).json({enabled: codes.length > 0 && keys});  // the page shows the button only then
   if (req.method !== "POST") return res.status(405).json({error: "GET or POST only"});
   if (!codes.length) return res.status(503).json({error: "The assistant is switched off."});
-  const {slug, question, code, history} = req.body || {};
+  const {slug, question, code, history, task, lang} = req.body || {};
   if (!sameCode(code, codes)) return res.status(401).json({error: "This access code is not valid."});
   if (!SLUG.test(String(slug || ""))) return res.status(400).json({error: "Unknown report."});
+  const doc = task === "plan" || task === "brief" ? task : null;
+  const language = Object.hasOwn(LANGS, lang) ? lang : "en";
   const q = String(question || "").trim();
-  if (!q || q.length > MAX_QUESTION) return res.status(400).json({error: `Ask a question of 1 to ${MAX_QUESTION} characters.`});
+  if (!doc && (!q || q.length > MAX_QUESTION)) return res.status(400).json({error: `Ask a question of 1 to ${MAX_QUESTION} characters.`});
+  const key = `${slug}|${doc}|${language}`;
+  if (doc && made.has(key) && Date.now() - made.get(key).at < 6 * 3600e3) {
+    return res.status(200).json({...made.get(key).out, ms: 0, cached: true});  // the same document, already checked
+  }
   if (!allow(code, Number(process.env.DAILY_CAP || 60))) return res.status(429).json({error: "Daily limit reached for this code."});
 
   const host = req.headers["x-forwarded-host"] || req.headers.host;
@@ -234,10 +268,14 @@ module.exports = async function handler(req, res) {
     .filter(t => t && typeof t.q === "string" && typeof t.a === "string")
     .map(t => ({q: t.q.slice(0, MAX_QUESTION), a: t.a.slice(0, 1500)}));
   const t0 = Date.now();
-  const out = await answer(facts, q, PROVIDERS, {history: turns});
+  const out = doc
+    ? await answer(facts, "", PROVIDERS, {task: TASKS[doc](language), system: SYSTEM.replace(/\n6\. .*\n7\. .*$/, "")})
+    : await answer(facts, q, PROVIDERS, {history: turns});
   out.ms = Date.now() - t0;
+  if (doc && out.answer) made.set(key, {at: Date.now(), out: {answer: out.answer, model: out.model, tried: []}});
   // What was tried, for the host's logs: never the question, the code or the answer.
-  console.log(JSON.stringify({ask: slug, ok: Boolean(out.answer), model: out.model, ms: out.ms, turns: turns.length,
+  console.log(JSON.stringify({ask: slug, task: doc || "ask", lang: doc ? language : undefined, ok: Boolean(out.answer),
+                              model: out.model, ms: out.ms, turns: turns.length,
                               tried: out.tried}));
   if (!out.answer) {
     const rejected = out.tried.some(t => t.includes("rejected"));
@@ -248,4 +286,4 @@ module.exports = async function handler(req, res) {
   return res.status(200).json(out);
 };
 
-module.exports.helpers = {numbers, unsupportedNumbers, badTags, factsText, sameCode, allow, answer, prompt, SYSTEM};
+module.exports.helpers = {numbers, unsupportedNumbers, badTags, factsText, sameCode, allow, answer, prompt, SYSTEM, TASKS, LANGS};
