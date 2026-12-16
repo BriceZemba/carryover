@@ -2,23 +2,31 @@
 //
 // POST /api/ask  {"slug": "team-3429-haven", "question": "...", "code": "<judges' access code>"}
 // The report's figures are read from /r/<slug>.json on the same site (the aggregates the page already shows).
-// Gemini answers first; OpenRouter takes over if Gemini fails or times out. Every number in an answer must
-// appear in the report or in the question, otherwise the answer is rejected and the next attempt is made.
+// Gemini answers first; OpenRouter starts too if Gemini fails or is slow, and the first checked answer wins.
+// Every number in an answer must appear in the report or in the questions, otherwise it gets one correction
+// round and is then rejected. A follow-up may send the last few questions and answers on the same report.
 //
 // Environment (set in the hosting dashboard, never in the repository):
 //   JUDGE_CODES          comma-separated access codes; without one the assistant is off
-//   GEMINI_API_KEY       Google AI Studio key        GEMINI_MODEL       default below
-//   OPENROUTER_API_KEY   OpenRouter key              OPENROUTER_MODEL   default below
+//   GEMINI_API_KEY       Google AI Studio key        GEMINI_MODEL       first model to try (list below)
+//   OPENROUTER_API_KEY   OpenRouter key              OPENROUTER_MODEL   up to 3 models, comma-separated
 //   DAILY_CAP            questions per code per day on one server instance (default 60)
 
 const crypto = require("crypto");
 
-const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || "z-ai/glm-5.3:free";
-const GEMINI_FALLBACK = "gemini-flash-latest";  // Google's alias for its current Flash model, if the one above is retired
-const TIMEOUT_MS = {Gemini: 20000, OpenRouter: 25000};  // the function may run 60 s (vercel.json)
-const MAX_OUTPUT = 1500;  // room for models that think before answering; the answer itself is capped at 120 words
+// Fastest first; each one is tried in turn when Google answers 404 (retired), 429 (quota) or 5xx (overloaded).
+const GEMINI_MODELS = [...new Set([process.env.GEMINI_MODEL || "gemini-2.5-flash-lite", "gemini-2.5-flash",
+                                   "gemini-flash-lite-latest", "gemini-flash-latest"])];
+// OpenRouter tries these in order itself when one is rate-limited or down (free models are limited per minute).
+const OPENROUTER_MODELS = (process.env.OPENROUTER_MODEL ||
+  "z-ai/glm-5.3:free,google/gemma-4-31b-it:free,nvidia/nemotron-3-ultra-550b-a55b:free")
+  .split(",").map(s => s.trim()).filter(Boolean).slice(0, 3);
+const TIMEOUT_MS = {Gemini: 12000, OpenRouter: 20000};
+const HEDGE_MS = 4000;        // if the first service has not answered by then, the second one starts too
+const DEADLINE_MS = 50000;    // the function may run 60 s (vercel.json)
+const MAX_OUTPUT = 1500;      // room for models that think before answering; the answer itself is capped at 120 words
 const MAX_QUESTION = 400;
+const MAX_TURNS = 4;          // earlier questions and answers sent back with a follow-up
 const SLUG = /^(team|roster|self)-[a-z0-9-]{1,80}$/;
 
 const SYSTEM = [
@@ -114,12 +122,16 @@ async function geminiOnce(model, key, system, user) {
 async function askGemini(system, user) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("no Gemini key");
-  try {
-    return await geminiOnce(GEMINI_MODEL, key, system, user);
-  } catch (e) {
-    if (e.status !== 404 || GEMINI_MODEL === GEMINI_FALLBACK) throw e;
-    return geminiOnce(GEMINI_FALLBACK, key, system, user);  // the configured model no longer exists
+  const failed = [];
+  for (const model of GEMINI_MODELS) {
+    try {
+      return await geminiOnce(model, key, system, user);
+    } catch (e) {
+      failed.push(`${model} ${e.status || e.message}`);
+      if (!(e.status === 404 || e.status === 429 || e.status >= 500)) break;  // a timeout or bad answer: no point
+    }
   }
+  throw new Error(failed.join(", "));
 }
 
 async function askOpenRouter(system, user) {
@@ -129,7 +141,7 @@ async function askOpenRouter(system, user) {
     method: "POST",
     headers: {"content-type": "application/json", authorization: `Bearer ${key}`},
     body: JSON.stringify({
-      model: OPENROUTER_MODEL,
+      models: OPENROUTER_MODELS,
       temperature: 0.1,
       max_tokens: MAX_OUTPUT,
       reasoning: {effort: "low", exclude: true}, // keep a thinking model short, and its thoughts out of the answer
@@ -137,7 +149,7 @@ async function askOpenRouter(system, user) {
       messages: [{role: "system", content: system}, {role: "user", content: user}],
     }),
   }), TIMEOUT_MS.OpenRouter);
-  if (!r.ok) throw new Error(`OpenRouter ${r.status}`);
+  if (!r.ok) throw new Error(`OpenRouter ${r.status}${r.status === 429 ? " (free models busy or daily limit reached)" : ""}`);
   const d = await r.json();
   const text = (d.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
   if (!text) throw new Error(`OpenRouter empty (${d.choices?.[0]?.finish_reason || "no choice"})`);
@@ -146,26 +158,56 @@ async function askOpenRouter(system, user) {
 
 const PROVIDERS = [["Gemini", askGemini], ["OpenRouter", askOpenRouter]];
 
-async function answer(facts, question, providers = PROVIDERS) {
-  const user = `REPORT\n${facts}\n\nQUESTION\n${question}`;
-  const tried = [];
-  for (const [name, call] of providers) {
-    try {
-      let text = await call(SYSTEM, user);
-      let bad = [...unsupportedNumbers(text, facts, question), ...badTags(text, facts).map(t => `[${t}]`)];
-      if (bad.length) {
-        // One correction: tell the model which figures are not in the report, and check again.
-        text = await call(SYSTEM, `${user}\n\nYour previous answer used ${bad.join(", ")}, which the REPORT does not contain. ` +
-                                    "Answer again using only figures and tags written in the REPORT.");
-        bad = [...unsupportedNumbers(text, facts, question), ...badTags(text, facts).map(t => `[${t}]`)];
-      }
-      if (!bad.length) return {answer: text, model: name, tried};
-      tried.push(`${name}: rejected after one correction (not in the report: ${bad.join(", ")})`);
-    } catch (e) {
-      tried.push(`${name}: ${e.message}`);
+function prompt(facts, question, history = []) {
+  const earlier = history.map(t => `Q: ${t.q}\nA: ${t.a}`).join("\n\n");
+  return `REPORT\n${facts}\n\n` + (earlier ? `EARLIER IN THIS CONVERSATION (same report)\n${earlier}\n\n` : "") +
+    `QUESTION\n${question}`;
+}
+
+// One service: its answer, checked; one correction round if it holds a figure or tag that is not in the report.
+async function attempt(name, call, facts, question, user, known) {
+  try {
+    let text = await call(SYSTEM, user);
+    let bad = [...unsupportedNumbers(text, facts, known), ...badTags(text, facts).map(t => `[${t}]`)];
+    if (bad.length) {
+      text = await call(SYSTEM, `${user}\n\nYour previous answer used ${bad.join(", ")}, which the REPORT does not contain. ` +
+                                  "Answer again using only figures and tags written in the REPORT.");
+      bad = [...unsupportedNumbers(text, facts, known), ...badTags(text, facts).map(t => `[${t}]`)];
     }
+    if (!bad.length) return {text};
+    return {note: `${name}: rejected after one correction (not in the report: ${bad.join(", ")})`};
+  } catch (e) {
+    return {note: `${name}: ${e.message}`};
   }
-  return {answer: null, model: null, tried};
+}
+
+// The services are tried in order, but the next one starts as soon as the previous fails or after HEDGE_MS
+// without an answer, so a slow service costs seconds, not the whole wait. The first checked answer wins.
+function answer(facts, question, providers = PROVIDERS, {history = [], hedgeMs = HEDGE_MS, deadlineMs = DEADLINE_MS} = {}) {
+  const user = prompt(facts, question, history);
+  const known = [question, ...history.map(t => t.q)].join("\n");
+  const tried = [];
+  return new Promise(resolve => {
+    let next = 0, running = 0, done = false, hedge = null;
+    const finish = out => { if (!done) { done = true; clearTimeout(hedge); clearTimeout(stop); resolve(out); } };
+    const stop = setTimeout(() => finish({answer: null, model: null, tried: [...tried, "no answer in time"]}), deadlineMs);
+    const launch = () => {
+      if (done || next >= providers.length) return;
+      const [name, call] = providers[next++];
+      running += 1;
+      clearTimeout(hedge);
+      if (next < providers.length) hedge = setTimeout(launch, hedgeMs);
+      attempt(name, call, facts, question, user, known).then(r => {
+        running -= 1;
+        if (done) return;
+        if (r.text) return finish({answer: r.text, model: name, tried});
+        tried.push(r.note);
+        if (next < providers.length) launch();
+        else if (!running) finish({answer: null, model: null, tried});
+      });
+    };
+    launch();
+  });
 }
 
 // ---- handler --------------------------------------------------------------------------------------------
@@ -177,7 +219,7 @@ module.exports = async function handler(req, res) {
   if (req.method === "GET") return res.status(200).json({enabled: codes.length > 0 && keys});  // the page shows the button only then
   if (req.method !== "POST") return res.status(405).json({error: "GET or POST only"});
   if (!codes.length) return res.status(503).json({error: "The assistant is switched off."});
-  const {slug, question, code} = req.body || {};
+  const {slug, question, code, history} = req.body || {};
   if (!sameCode(code, codes)) return res.status(401).json({error: "This access code is not valid."});
   if (!SLUG.test(String(slug || ""))) return res.status(400).json({error: "Unknown report."});
   const q = String(question || "").trim();
@@ -188,16 +230,22 @@ module.exports = async function handler(req, res) {
   const r = await fetch(`https://${host}/r/${slug}.json`).catch(() => null);
   if (!r || !r.ok) return res.status(404).json({error: "Unknown report."});
   const facts = factsText(await r.json());
-  const out = await answer(facts, q);
+  const turns = (Array.isArray(history) ? history : []).slice(-MAX_TURNS)
+    .filter(t => t && typeof t.q === "string" && typeof t.a === "string")
+    .map(t => ({q: t.q.slice(0, MAX_QUESTION), a: t.a.slice(0, 1500)}));
+  const t0 = Date.now();
+  const out = await answer(facts, q, PROVIDERS, {history: turns});
+  out.ms = Date.now() - t0;
   // What was tried, for the host's logs: never the question, the code or the answer.
-  console.log(JSON.stringify({ask: slug, ok: Boolean(out.answer), model: out.model, tried: out.tried}));
+  console.log(JSON.stringify({ask: slug, ok: Boolean(out.answer), model: out.model, ms: out.ms, turns: turns.length,
+                              tried: out.tried}));
   if (!out.answer) {
     const rejected = out.tried.some(t => t.includes("rejected"));
     return res.status(502).json({error: rejected
       ? "No answer whose numbers all match the report. Read the rows directly, or ask again."
-      : "The AI services did not answer this time. Ask again in a minute.", tried: out.tried});
+      : "The AI services did not answer this time. Ask again in a minute.", tried: out.tried, ms: out.ms});
   }
   return res.status(200).json(out);
 };
 
-module.exports.helpers = {numbers, unsupportedNumbers, badTags, factsText, sameCode, allow, answer, SYSTEM};
+module.exports.helpers = {numbers, unsupportedNumbers, badTags, factsText, sameCode, allow, answer, prompt, SYSTEM};

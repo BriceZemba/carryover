@@ -534,18 +534,43 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
 .ask .x { min-width:44px; min-height:44px; border:0; background:transparent; font-size:22px; cursor:pointer; }
 .ask .body { padding:0 18px 18px; overflow-y:auto; flex:1; }
 .ask .note { color:var(--ink-3); font-size:14px; margin:4px 0 12px; }
-.ask .chips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+.ask .chips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; } .ask .chips[hidden], .ask [hidden] { display:none; }
 .ask .chips button { border:1px solid var(--line); background:var(--steel-2); border-radius:16px; padding:6px 10px; font-size:13px; cursor:pointer; }
-.ask textarea, .ask input { width:100%; border:1px solid var(--line); border-radius:7px; background:var(--bg); padding:10px; }
-.ask textarea { min-height:84px; resize:vertical; font:inherit; }
-.ask .go { margin-top:8px; min-height:44px; padding:0 18px; border:0; border-radius:7px; background:var(--alarm); color:#fff; font-weight:600; cursor:pointer; }
-.ask .go[disabled] { opacity:.6; cursor:wait; }
+.ask input { width:100%; border:1px solid var(--line); border-radius:7px; background:var(--bg); color:var(--ink); padding:10px; font:inherit; }
 .ask .codebox { display:flex; gap:8px; margin:8px 0 4px; } .ask .codebox input { flex:1; }
-.ask .codebox button { min-height:44px; padding:0 14px; border:1px solid var(--line); border-radius:7px; background:var(--steel-2); cursor:pointer; }
-.ask .out { margin-top:16px; border-top:1px solid var(--line); padding-top:12px; white-space:pre-wrap; }
-.ask .out .cite { border:1px solid var(--line); background:var(--steel-2); border-radius:5px; padding:0 5px; font:600 13px var(--body); cursor:pointer; }
-.ask .meta { color:var(--ink-3); font-size:13px; margin-top:10px; } .ask .err { color:var(--own); }
+.ask .codebox button { min-height:44px; padding:0 14px; border:1px solid var(--line); border-radius:7px; background:var(--steel-2); color:var(--ink); cursor:pointer; }
+.ask .thread { display:flex; flex-direction:column; gap:14px; margin-top:8px; }
+.ask .msg { line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
+.ask .msg.user { align-self:flex-end; max-width:85%; background:var(--steel-2); border:1px solid var(--line);
+  border-radius:16px 16px 4px 16px; padding:8px 13px; }
+.ask .msg.bot { align-self:stretch; }
+.ask .msg .cite { border:1px solid var(--line); background:var(--steel-2); color:var(--ink); border-radius:5px; padding:0 5px;
+  font:600 13px var(--body); cursor:pointer; }
+.ask .meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; color:var(--ink-3); font-size:13px; margin-top:6px;
+  white-space:normal; }
+.ask .meta button { border:0; background:transparent; color:var(--ink-3); font:inherit; text-decoration:underline; cursor:pointer;
+  padding:4px 0; min-height:28px; }
+.ask .err { color:var(--own); margin:0; }
 .ask .why { color:var(--ink-3); font-size:13px; margin:6px 0 0; padding-left:18px; white-space:normal; }
+.ask .ctxline { align-self:center; color:var(--ink-3); font-size:12px; border-top:1px solid var(--line); padding-top:6px;
+  width:100%; text-align:center; }
+.ask .wait { color:var(--ink-2); display:flex; gap:8px; align-items:center; }
+.ask .wait .dots { display:inline-flex; gap:3px; } .ask .wait .dots i { width:6px; height:6px; border-radius:50%; background:var(--ink-3);
+  animation:askdot 1s infinite ease-in-out; } .ask .wait .dots i:nth-child(2) { animation-delay:.15s; } .ask .wait .dots i:nth-child(3) { animation-delay:.3s; }
+@keyframes askdot { 0%, 80%, 100% { opacity:.25; } 40% { opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .ask .wait .dots i { animation:none; opacity:.6; } }
+.ask .timer { font-variant-numeric:tabular-nums; color:var(--ink-3); }
+.ask .composer { border-top:1px solid var(--line); padding:10px 18px 14px; background:var(--bg); }
+.ask .on { color:var(--ink-3); font-size:12px; margin:0 0 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ask .inbox { display:flex; align-items:flex-end; gap:8px; border:1px solid var(--line); border-radius:14px; padding:6px 6px 6px 12px;
+  background:var(--steel-2); }
+.ask .inbox:focus-within { outline:2px solid var(--alarm); outline-offset:1px; }
+.ask .inbox textarea { flex:1; border:0; background:transparent; color:var(--ink); resize:none; font:inherit; line-height:1.45;
+  padding:6px 0; max-height:180px; min-height:24px; outline:none; }
+.ask .send { flex:none; width:36px; height:36px; border:0; border-radius:50%; background:var(--alarm); color:#fff;
+  font:700 18px/1 var(--body); cursor:pointer; }
+.ask .send[disabled] { opacity:.45; cursor:default; }
+.ask .hint { color:var(--ink-3); font-size:12px; margin:6px 2px 0; }
 .ask .tools { display:flex; gap:4px; align-items:center; }
 .ask .sz { min-width:40px; min-height:40px; border:1px solid var(--line); border-radius:7px; background:var(--steel-2);
   font:600 18px/1 var(--body); cursor:pointer; color:var(--ink); }
@@ -607,13 +632,13 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
   <div class="askgrip" id="askgrip" role="separator" aria-orientation="vertical" aria-label="Drag to resize the panel"
        tabindex="0" title="Drag to make the panel wider or narrower"></div>
   <header><h2>Ask the report</h2><div class="tools">
+    <button class="sz" id="asknew" type="button" aria-label="New conversation" title="New conversation">&#8634;</button>
     <button class="sz" id="asknarrow" type="button" aria-label="Narrower panel" title="Narrower">&minus;</button>
     <button class="sz" id="askwide" type="button" aria-label="Wider panel" title="Wider">+</button>
     <button class="x" id="askclose" type="button" aria-label="Close">&times;</button></div></header>
-  <div class="body">
-    <p class="note">Ask about the report on screen, in any language. The answer uses only this report's figures, cites
-    the rows it rests on, and every number in it is checked against the report. AI can still misread: click a citation
-    to check it.</p>
+  <div class="body" id="askbody">
+    <p class="note">Ask about the report on screen, in any language, and follow up as in a chat. Answers use only this
+    report's figures, cite the rows they rest on (click one to see it), and every number is checked against the report.</p>
     <div id="asklock">
       <p class="note"><b>Reserved for the judges during the hackathon.</b> Enter the access code given in the submission.</p>
       <div class="codebox"><input id="askcode" type="password" autocomplete="off" aria-label="Access code" placeholder="Access code">
@@ -621,15 +646,20 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
     </div>
     <div class="chips" id="askchips">
       <button type="button">What should we prepare for first?</button>
-      <button type="button">Who holds the Operator, and from where?</button>
+      <button type="button">Who holds the Operator, and when does he get his kills?</button>
       <button type="button">Which of their set-ups are their own?</button>
+      <button type="button">Which rounds should our analyst watch on VOD?</button>
       <button type="button">Résume ce rapport en trois points.</button>
       <button type="button">¿Qué debemos preparar contra ellos?</button>
     </div>
-    <label class="note" for="askq">Your question</label>
-    <textarea id="askq" maxlength="400" placeholder="For example: what do they set at C Site, and when?"></textarea>
-    <button class="go" id="askgo" type="button">Ask</button>
-    <div class="out" id="askout" aria-live="polite" hidden></div>
+    <div class="thread" id="askthread" aria-live="polite"></div>
+  </div>
+  <div class="composer">
+    <p class="on" id="askon"></p>
+    <div class="inbox"><textarea id="askq" rows="1" maxlength="400" aria-label="Your question"
+      placeholder="Ask about this report…"></textarea>
+      <button class="send" id="askgo" type="button" aria-label="Send">&uarr;</button></div>
+    <p class="hint">Enter to send · Shift+Enter for a new line</p>
   </div>
 </aside>
 <footer id="how"><div class="wrap">
@@ -706,6 +736,7 @@ function load(write = true) {
   if (!f.src.endsWith("r/" + s + ".html")) f.src = "r/" + s + ".html";
   // The address changes only once the coach picks something (or arrived on a link to a report).
   if (write) history.replaceState(null, "", "#" + s);
+  const on = document.getElementById("askon"); if (on) on.textContent = "On: " + reportLabel();
 }
 $("#report").addEventListener("load", e => {
   const frame = e.currentTarget, d = frame.contentDocument; if (!d) return;
@@ -793,12 +824,19 @@ function fromSlug(s) {
     }
   return null;
 }
-// ---- Ask the report ----
-const askPanel = $("#ask"), askOut = $("#askout"), CODE_KEY = "carryover-code";
+// ---- Ask the report: a chat on the report on screen ----
+const askPanel = $("#ask"), thread = $("#askthread"), askQ = $("#askq"), CODE_KEY = "carryover-code", CHAT_KEY = "carryover-chat";
+let chat = JSON.parse(sessionStorage.getItem(CHAT_KEY) || "[]");  // {slug, label, q, a, model, s, err, why}
+let busy = false;
 function askLock() { $("#asklock").hidden = Boolean(localStorage.getItem(CODE_KEY)); }
+function reportLabel() {
+  const e = entry(); if (!e) return "";
+  const who = e.name || (e.team + " (new roster)");
+  return who + " · " + title(state.map || "") + " · " + state.side;
+}
 function askToggle(open) {
   askPanel.hidden = !open; $("#askopen").setAttribute("aria-expanded", String(open));
-  if (open) { askLock(); (localStorage.getItem(CODE_KEY) ? $("#askq") : $("#askcode")).focus(); } else $("#askopen").focus();
+  if (open) { askLock(); drawChat(); (localStorage.getItem(CODE_KEY) ? askQ : $("#askcode")).focus(); } else $("#askopen").focus();
 }
 $("#askopen").addEventListener("click", () => askToggle(askPanel.hidden));
 // Panel width: drag the left edge, use the - and + buttons, or the arrow keys on the edge; kept for the next visit.
@@ -828,11 +866,53 @@ grip.addEventListener("keydown", e => {
 $("#askclose").addEventListener("click", () => askToggle(false));
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !askPanel.hidden) askToggle(false); });
 $("#asksave").addEventListener("click", () => {
-  const c = $("#askcode").value.trim(); if (c) { localStorage.setItem(CODE_KEY, c); askLock(); $("#askq").focus(); }
+  const c = $("#askcode").value.trim(); if (c) { localStorage.setItem(CODE_KEY, c); askLock(); askQ.focus(); }
 });
-$("#askchips").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { $("#askq").value = b.textContent; ask(); } });
-$("#askq").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) ask(); });
+$("#askcode").addEventListener("keydown", e => { if (e.key === "Enter") $("#asksave").click(); });
+$("#askchips").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { askQ.value = b.textContent; ask(); } });
+function grow() { askQ.style.height = "auto"; askQ.style.height = Math.min(askQ.scrollHeight, 180) + "px"; $("#askgo").disabled = busy || !askQ.value.trim(); }
+askQ.addEventListener("input", grow);
+askQ.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(); } });
 $("#askgo").addEventListener("click", ask);
+$("#asknew").addEventListener("click", () => { chat = []; save(); drawChat(); askQ.focus(); });
+function save() { sessionStorage.setItem(CHAT_KEY, JSON.stringify(chat.slice(-30))); }
+const escHtml = t => String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const secs = ms => (ms / 1000).toFixed(1) + " s";
+function botHtml(t) {
+  if (t.err) {
+    return '<p class="err">' + escHtml(t.err) + "</p>" + (t.why && t.why.length ? '<ul class="why">' +
+      t.why.map(w => "<li>" + escHtml(w) + "</li>").join("") + "</ul>" : "") +
+      '<div class="meta"><span>' + secs(t.s) + '</span><button type="button" data-retry="1">Ask again</button></div>';
+  }
+  return escHtml(t.a).replace(/\\[([A-Za-z]*\\d+|Op)\\]/g, '<button type="button" class="cite" data-tag="$1" data-slug="' +
+      escHtml(t.slug) + '">$1</button>') +
+    '<div class="meta"><span>' + (t.model === "Gemini" ? "Gemini" : "OpenRouter, free model") + " · " + secs(t.s) +
+    ' · numbers checked against the report</span><button type="button" data-copy="1">Copy</button></div>';
+}
+function drawChat() {
+  const out = []; let last = null;
+  chat.forEach((t, i) => {
+    if (t.slug !== last) out.push('<div class="ctxline">' + escHtml(t.label) + "</div>");
+    last = t.slug;
+    out.push('<div class="msg user">' + escHtml(t.q) + "</div>");
+    out.push('<div class="msg bot" data-i="' + i + '">' + (t.pending ? '<div class="wait"><span class="dots"><i></i><i></i><i></i></span>' +
+      'Reading the report <span class="timer" id="asktimer">0.0 s</span></div>' : botHtml(t)) + "</div>");
+  });
+  thread.innerHTML = out.join("");
+  $("#askchips").hidden = chat.length > 0;
+  $("#askon").textContent = "On: " + reportLabel();
+  const body = $("#askbody"); body.scrollTop = body.scrollHeight;
+  grow();
+}
+thread.addEventListener("click", async e => {
+  const c = e.target.closest(".cite"); if (c) { if (c.dataset.slug === slug()) showRow(c.dataset.tag); return; }
+  const m = e.target.closest(".msg.bot"); if (!m) return;
+  const t = chat[Number(m.dataset.i)];
+  if (e.target.closest("[data-copy]")) {
+    try { await navigator.clipboard.writeText(t.a); e.target.textContent = "Copied"; } catch (err) { e.target.textContent = "Select the text to copy"; }
+  }
+  if (e.target.closest("[data-retry]")) { askQ.value = t.q; chat.splice(Number(m.dataset.i), 1); ask(); }
+});
 function showRow(tag) {  // a citation scrolls the report to that row and flashes it
   const d = $("#report").contentDocument; if (!d) return;
   let el = null;
@@ -847,33 +927,27 @@ function showRow(tag) {  // a citation scrolls the report to that row and flashe
   el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 2400);
 }
 async function ask() {
-  const code = localStorage.getItem(CODE_KEY), q = $("#askq").value.trim(), s = slug();
-  askOut.hidden = false;
-  if (!code) { askLock(); askOut.innerHTML = '<p class="err">Enter the access code first.</p>'; return; }
-  if (!q || !s) return;
-  const go = $("#askgo"); go.disabled = true; go.textContent = "Reading the report…"; askOut.textContent = "";
+  const code = localStorage.getItem(CODE_KEY), q = askQ.value.trim(), s = slug();
+  if (!code) { askLock(); $("#askcode").focus(); return; }
+  if (!q || !s || busy) return;
+  // Follow-ups: the last answered turns on this same report go back with the question.
+  const history = chat.filter(t => t.slug === s && t.a && !t.err).slice(-4).map(t => ({q: t.q, a: t.a}));
+  const turn = {slug: s, label: reportLabel(), q, pending: true};
+  chat.push(turn); busy = true; askQ.value = ""; drawChat();
+  const t0 = performance.now();
+  const tick = setInterval(() => { const el = document.getElementById("asktimer"); if (el) el.textContent = secs(performance.now() - t0); }, 100);
   try {
     const r = await fetch("api/ask", {method: "POST", headers: {"content-type": "application/json"},
-                                      body: JSON.stringify({slug: s, question: q, code})});
+                                      body: JSON.stringify({slug: s, question: q, code, history})});
     const d = await r.json().catch(() => ({error: "No answer from the server."}));
-    if (r.status === 401) localStorage.removeItem(CODE_KEY);
-    if (!r.ok) {
-      askOut.innerHTML = '<p class="err"></p>'; askOut.firstChild.textContent = d.error || "Something went wrong.";
-      if (Array.isArray(d.tried) && d.tried.length) {  // what each model did, so a failure can be read and reported
-        const ul = document.createElement("ul"); ul.className = "why";
-        d.tried.forEach(t => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
-        askOut.appendChild(ul);
-      }
-      askLock(); return;
-    }
-    const esc = String(d.answer).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
-    askOut.innerHTML = esc.replace(/\\[([A-Za-z]*\\d+|Op)\\]/g, '<button type="button" class="cite" data-tag="$1">$1</button>')
-      + '<div class="meta">Answered by ' + (d.model === "Gemini" ? "Gemini" : "a model on OpenRouter")
-      + ' from this report only; numbers checked against it.</div>';
-  } catch (e) { askOut.innerHTML = '<p class="err">The assistant could not be reached.</p>'; }
-  finally { go.disabled = false; go.textContent = "Ask"; }
+    if (r.status === 401) { localStorage.removeItem(CODE_KEY); askLock(); }
+    if (r.ok) Object.assign(turn, {a: d.answer, model: d.model});
+    else Object.assign(turn, {err: d.error || "Something went wrong.", why: d.tried || []});
+  } catch (e) { Object.assign(turn, {err: "The assistant could not be reached.", why: []}); }
+  clearInterval(tick);
+  turn.s = performance.now() - t0; delete turn.pending; busy = false;
+  save(); drawChat(); askQ.focus();
 }
-askOut.addEventListener("click", e => { const b = e.target.closest(".cite"); if (b) showRow(b.dataset.tag); });
 fetch("api/ask").then(r => r.ok ? r.json() : {}).then(d => { if (d.enabled) $("#askopen").hidden = false; }).catch(() => {});
 state = fromSlug(location.hash.slice(1)) || fromSlug(MENU.case) || {mode:"roster", who:null, side:"defense", map:null, agents:true};
 if (!state.who) state.who = options()[0][0];
