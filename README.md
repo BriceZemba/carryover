@@ -168,12 +168,14 @@ python -m venv .venv
 .venv\Scripts\activate        # Windows; on macOS/Linux: source .venv/bin/activate
 pip install -e .[dev]
 pytest
-python -m carryover.cache      # builds cache/ from the data clone, once (several hours on a laptop)
+python -m carryover.cache      # builds cache/ from the data clone, once (3 h 21 min on a 3.8 GB RAM laptop, 4 workers)
 python -m carryover.evaluate   # eval/results.md and the trust figures used by the report
 python -m carryover.backtest   # eval/report_backtest.md and the backtest figures used by the report
 ```
 
 Python 3.12 or later. Then run the `python -m carryover.scout` commands above.
+
+Checked from a fresh clone on 2026-12-16: `pip install -e .[dev]` took 4 min 5 s, and the 49 tests passed in 10 s without the data, since they build their own small GRID-shaped inputs. The same install, data check and tests run on every push ([tests workflow](.github/workflows/tests.yml)).
 
 ## Compliance
 
