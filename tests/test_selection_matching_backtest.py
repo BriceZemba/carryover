@@ -39,7 +39,6 @@ def test_shown_keeps_top_spots_per_agent_in_share_order():
     assert shown == sorted(spots, key=lambda spot: -spot.share)[:scout.PER_AGENT]
 
 
-@pytest.mark.xfail(reason="shown() orders agents using above-threshold spots even when those spots are dropped by the per-agent cap.")
 def test_shown_orders_agents_by_the_busiest_kept_spot():
     capped_agent = [
         _spot(agent="cypher", rounds=rounds, of_rounds=100)

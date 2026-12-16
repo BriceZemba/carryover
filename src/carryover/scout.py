@@ -47,13 +47,12 @@ THIN_SERIES = 3  # fewer series than this on an agent: flagged as thin evidence
 def shown(spots: list[Spot]) -> list[Spot]:
     """Spots worth a coach's attention: share above MIN_SHARE, the top PER_AGENT per agent, busiest agent first."""
     keep = [s for s in spots if s.share >= MIN_SHARE]
-    weight: dict[str, int] = {}
-    for s in keep:
-        weight[s.agent] = max(weight.get(s.agent, 0), s.of_rounds)
-    out = []
-    for agent in sorted(weight, key=lambda a: -weight[a]):
-        out += sorted([s for s in keep if s.agent == agent], key=lambda s: -s.share)[:PER_AGENT]
-    return out
+    per_agent: dict[str, list[Spot]] = {}
+    for agent in dict.fromkeys(s.agent for s in keep):
+        per_agent[agent] = sorted([s for s in keep if s.agent == agent], key=lambda s: -s.share)[:PER_AGENT]
+    # Busiest agent first, judged on the spots actually kept (a spot dropped by the cap does not count).
+    weight = {a: max(s.of_rounds for s in ss) for a, ss in per_agent.items()}
+    return [s for agent in sorted(per_agent, key=lambda a: -weight[a]) for s in per_agent[agent]]
 
 
 def _same(a: Spot, b: Spot) -> bool:
