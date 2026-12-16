@@ -77,16 +77,34 @@ def record(url: str, report: str) -> list[tuple[Image.Image, int]]:
         frame.locator('.list .row[data-n="2"]').hover()
         snap("3", "Every set-up comes with a counter idea for your team", 3000)
 
+        frame.locator('.list .row[data-n="1"] details.vod summary').click()
+        frame.locator('.grid > .list').first.evaluate(
+            "l => { const r = l.querySelector('.row[data-n=\"1\"]'); l.scrollTop = r.offsetTop - l.offsetTop - 40; }")
+        snap("3", "Rounds to check on VOD: the games and round numbers", 3000)
+
+        frame.locator('select[data-f="patch"]').select_option(index=1)
+        page.evaluate("""() => { const f = document.getElementById('report');
+            const el = f.contentDocument.querySelector('.filters');
+            window.scrollBy(0, f.getBoundingClientRect().top + el.getBoundingClientRect().top - 20); }""")
+        snap("3", "Filter by player, agent, composition or patch: shares recount", 3000)
+
         op = frame.locator("h2", has_text="Operator")
         op.scroll_into_view_if_needed()
-        page.evaluate("window.scrollBy(0, 120)")
-        snap("3", "Operator: who holds it, the angles, opening kills, timing", 3000)
+        page.evaluate("window.scrollBy(0, 40)")
+        snap("3", "Operator: who holds it, when the kills come, from which angles", 3200)
 
         page.evaluate("window.scrollTo(0, 0)")
         page.locator('#side button[data-side="attack"]').click()
         page.wait_for_timeout(1500)
         page.evaluate("document.getElementById('report').scrollIntoView({block: 'start'})")
         snap("3", "The same page for the attack side", 2400)
+
+        page.evaluate("window.scrollTo(0, 0)")
+        page.locator('#mode button[data-mode="self"]').click()
+        page.wait_for_timeout(1500)
+        page.locator(".picker").scroll_into_view_if_needed()
+        page.evaluate("window.scrollBy(0, 260)")
+        snap("3", "Scout Cloud9: what opponents can read on us", 2800)
 
         page.goto(url.rstrip("/") + "/r/" + report)
         page.emulate_media(media="print")

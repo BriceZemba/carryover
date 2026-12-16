@@ -14,7 +14,7 @@
 const crypto = require("crypto");
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || "openrouter/auto";
+const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || "z-ai/glm-5.3:free";
 const TIMEOUT_MS = 12000;
 const MAX_QUESTION = 400;
 const SLUG = /^(team|roster|self)-[a-z0-9-]{1,80}$/;

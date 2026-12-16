@@ -1,6 +1,6 @@
 # Carryover
 
-[![tests](https://github.com/BriceZemba/carryover/actions/workflows/tests.yml/badge.svg)](https://github.com/BriceZemba/carryover/actions/workflows/tests.yml) *62 tests and a check that no GRID data is in the repository, run on every push.*
+[![tests](https://github.com/BriceZemba/carryover/actions/workflows/tests.yml/badge.svg)](https://github.com/BriceZemba/carryover/actions/workflows/tests.yml) *78 tests (68 in Python, 10 in JavaScript) and a check that no GRID data is in the repository, run on every push.*
 
 **Day-one scouting for a new VALORANT roster.** Most 2027 rosters have no shared history yet. Carryover shows where an opponent sets up its utility on each map, on defense and on attack, and who holds the Operator; it separates the league's standard set-ups from what this team or these players do differently, and says how far each part can be trusted after a team change, measured on real 2025-2026 roster moves.
 
@@ -12,9 +12,9 @@ Built for the Cloud9 x JetBrains: Sky's The Limit Hackathon 2026, Category 1 (VA
 
 [![Coach page: pick a new roster or an established team, the opponent, the side and the map; the report opens below](docs/images/coach_page.png)](https://carryover-ten.vercel.app)
 
-![A 22-second tour recorded from the live site: pick the opponent, read the headline and the map, the counter ideas, the Operator angles, the attack side and the printed brief](docs/images/how_it_works.gif)
+![A 31-second tour recorded from the live site: pick the opponent, read the headline and the map, the counter ideas, the rounds to check on VOD, the patch filter, the Operator timing and angles, the attack side, Scout Cloud9 and the printed brief](docs/images/how_it_works.gif)
 
-*How it works in 22 seconds, recorded from the real site by `tools/tour_gif.py`.*
+*How it works in 31 seconds, recorded from the real site by `tools/tour_gif.py` (file: `docs/images/how_it_works.gif`).*
 
 | | |
 |---|---|
@@ -24,12 +24,14 @@ Built for the Cloud9 x JetBrains: Sky's The Limit Hackathon 2026, Category 1 (VA
 | **Team mode, with filters and counter ideas.** Cloud9 GC on Haven: the cage at C Site in 34 of 38 defense rounds; each of their set-ups carries a counter idea written for that ability, with its numbers. | **After their first match** (agents set to the ones they played): checked against what Cloud9 GC then ran, and the measured trust. |
 | ![Cloud9 GC on Haven, attack side](docs/images/team_haven_attack.png) | ![Operator section on Split: holder, opening kills, timing and the angles its kills come from](docs/images/operator_split.png) |
 | **Attack side.** The same page for the side that takes sites: Cloud9 GC's trapwire at A Garden in 36 of 43 attack rounds. | **Operator.** Team Liquid Visa on Split: jelly held it in 61 of 135 defense rounds (57 kills, 19 of them opening kills, median 0:33; 30% of the kills in the first 20 s, 32% between 20 and 40 s, 39% after 40 s), against the league's 4.7%. The angles it kills from are drawn as arrows, for example A Main to A Lobby: 6 kills in 5 rounds, 3 of them opening kills. |
+| ![Cloud9 GC on Haven with the patch filter on 13.04 and the rounds to check on VOD](docs/images/vod_and_patch.png) | ![Scout Cloud9: the same report on Cloud9 GC's own matches](docs/images/self_scout.png) |
+| **Composition, patch and VOD.** With patch 13.04 chosen, each share is recounted over those rounds: the cage at C Site in 9 of 12. Under each set-up, the latest games with it and the round numbers to check on footage. | **Scout Cloud9.** The same report on Cloud9 GC's own matches, read as an opponent's analyst would: "Opponents can expect Cypher's Cyber Cage at C Site: Cloud9 GC set it in 34 of 38 defense rounds". |
 
 ## For judges
 
 | Criterion | The question | Where to look |
 |---|---|---|
-| Technological Implementation | How thoroughly and skilfully does the project use JetBrains tools? Is it a working, non-trivial implementation? | [JetBrains tools](#jetbrains-tools), [How it works](#how-it-works) (pipeline diagram and the numbers behind it), the shared run configurations in `.idea/runConfigurations/`, 62 tests in `tests/`, 60 of them written by Junie, run on every push by [GitHub Actions](.github/workflows/tests.yml) with the no-data check, [AI_WORKLOG.md](AI_WORKLOG.md) |
+| Technological Implementation | How thoroughly and skilfully does the project use JetBrains tools? Is it a working, non-trivial implementation? | [JetBrains tools](#jetbrains-tools), [How it works](#how-it-works) (pipeline diagram and the numbers behind it), the shared run configurations in `.idea/runConfigurations/`, 78 tests in `tests/` and `web/tests/`, 76 of them written by Junie, run on every push by [GitHub Actions](.github/workflows/tests.yml) with the no-data check, [AI_WORKLOG.md](AI_WORKLOG.md) |
 | Design | Is it a complete, coherent product experience, not just a technical proof of concept? | The [live demo](https://carryover-ten.vercel.app) and its [For judges](https://carryover-ten.vercel.app/judges.html) tour: one flow from finding the opponent to a printable briefing, a full-screen map, an assistant that answers from the report with its numbers checked, light and dark themes, works on a phone; [What a coach gets](#what-a-coach-gets) and the screenshots above |
 | Potential Impact | Is there a credible, specific case for a real problem and audience, solved as demonstrated? | [Why it matters](#why-it-matters) (40 of the 74 teams that played in 2026 took in two or more new players; 7 of the 8 Americas partner teams changed players for 2027), [What Category 1 asks, and where the report answers it](#what-category-1-asks-and-where-the-report-answers-it), [What we measured](#what-we-measured) (held-out results, backtest on 40 reshuffled rosters on both sides, Cloud9 GC case) |
 | Quality of the Idea | How creative and novel is it, and how does it differ from existing concepts? | [How it differs](#how-it-differs) |
@@ -127,7 +129,7 @@ flowchart LR
   G --> H[check_site guard, then hosting]
 ```
 
-In numbers: 857 series cached and checked against the official scores (2,080 of 2,081 games), 820 players on 160 teams, 233 team changes, a held-out evaluation on 2026 moves, a backtest on 40 reshuffled rosters on each side, 1,261 reports built by one command (`python -m carryover.site --workers 2`, about 36 minutes from scratch on a 3.8 GB RAM laptop; computed reports are kept, so a change of layout re-renders the whole site without recomputing), about 4,200 lines of Python, 62 tests, and two guards that fail the build if data could leak (`tools/check_no_data.py` for the repository, `tools/check_site.py` for the hosted site).
+In numbers: 857 series cached and checked against the official scores (2,080 of 2,081 games), 820 players on 160 teams, 233 team changes, a held-out evaluation on 2026 moves, a backtest on 40 reshuffled rosters on each side, 1,261 reports built by one command (`python -m carryover.site --workers 2`, about 36 minutes from scratch on a 3.8 GB RAM laptop; computed reports are kept, so a change of layout re-renders the whole site without recomputing), about 4,200 lines of Python, 78 tests, and two guards that fail the build if data could leak (`tools/check_no_data.py` for the repository, `tools/check_site.py` for the hosted site).
 
 1. **Cache** (`carryover.cache`): reads the official GRID feeds and the ability supplement into per-series Parquet tables (rounds, player state at the end of the buy phase, ability casts with the caster's position, damage, kills). Rolled-back games, voided rounds and replayed rounds are handled. Rounds per game match the official scores in 2,080 of 2,081 games (`python tools/validate_cache.py`).
 2. **Positions at the event only**: measured against the supplement's 5 Hz positions, a position read at the moment of an event is off by under 1 m at the median, while a position carried over from an earlier event degrades quickly (median 0.8 m and 90th percentile 3.8 m at the event, against 4.7 m at the median once the last event is 1-2 s old; `python tools/position_accuracy.py`, [eval/position_accuracy.md](eval/position_accuracy.md)).
@@ -155,7 +157,7 @@ Method details: [docs/EVAL_PLAN.md](docs/EVAL_PLAN.md).
 | Tool | What it did in this project | Where to see it |
 |---|---|---|
 | PyCharm | Project, interpreter and source roots; shared run configurations for every step (Build cache, Validate cache, Position accuracy, Tests, Check no data, Evaluate, Backtest roster report, Scout Cloud9 GC); commits and pushes | `.idea/runConfigurations/` |
-| Junie (JetBrains Air) | Wrote 8 of the 9 test suites (60 of 62 tests): data reader and settings, cache parser, team-change detection, evaluation statistics, map and set-up helpers, the report features (counter ideas, filters, place names hidden off the floor plan, Operator thresholds, the attack side and the hosted-site guard), the counter ideas per ability, the headline, the Operator angles and the printed brief, and the functions behind the headline numbers (set-up selection, matching, marker spreading, names shared by two players or teams, backtest cohorts). In all, 45 min 39 s of agent time across eight tasks. Two of its suites found real gaps, each marked as an expected failure until fixed: the key above the list had no hover explanation, and the set-up list ordered agents on spots the per-agent cap had already dropped. Its tests caught a source change that broke two of them | `tests/`, [AI_WORKLOG.md](AI_WORKLOG.md) |
+| Junie (JetBrains Air) | Wrote 10 of the 11 test suites (76 of 78 tests): data reader and settings, cache parser, team-change detection, evaluation statistics, map and set-up helpers, the report features (counter ideas, filters, place names hidden off the floor plan, Operator thresholds, the attack side and the hosted-site guard), the counter ideas per ability, the headline, the Operator angles and the printed brief, and the functions behind the headline numbers (set-up selection, matching, marker spreading, names shared by two players or teams, backtest cohorts), and the assistant (its facts files, the site guard for them, and in JavaScript the number check, the citation check, the access code, the daily cap and the fallback between providers). In all, 52 min 2 s of agent time across nine tasks. Two of its suites found real gaps, each marked as an expected failure until fixed: the key above the list had no hover explanation, and the set-up list ordered agents on spots the per-agent cap had already dropped. Its tests caught a source change that broke two of them | `tests/`, `web/tests/`, [AI_WORKLOG.md](AI_WORKLOG.md) |
 
 Every AI-assisted step, with what was kept or fixed, is logged in [AI_WORKLOG.md](AI_WORKLOG.md).
 

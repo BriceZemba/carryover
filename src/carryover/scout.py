@@ -770,7 +770,7 @@ svg { width:100%; height:auto; display:block; }
 h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; margin:52px 0 14px; }
 .opnote { color:var(--ink-2); margin:-4px 0 16px; max-width:75ch; }
 .oplead { font:600 19px/1.4 var(--head); margin:-4px 0 12px; max-width:80ch; }
-.bands { white-space:nowrap; }
+.bands { overflow-wrap:anywhere; }
 .vod { grid-column:2 / -1; margin-top:6px; font-size:14px; } .vod summary { cursor:pointer; color:var(--ink-2); font-weight:500; min-height:28px; }
 .vod ul { margin:4px 0 2px; padding-left:18px; color:var(--ink-2); } .vod li { margin:2px 0; } .vod .sub { margin:2px 0 0; }
 .row.cfilter .frac b::after { content:" *"; color:var(--ink-3); }
