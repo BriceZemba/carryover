@@ -15,7 +15,9 @@ const crypto = require("crypto");
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || "z-ai/glm-5.3:free";
-const TIMEOUT_MS = 12000;
+const GEMINI_FALLBACK = "gemini-flash-latest";  // Google's alias for its current Flash model, if the one above is retired
+const TIMEOUT_MS = {Gemini: 20000, OpenRouter: 25000};  // the function may run 60 s (vercel.json)
+const MAX_OUTPUT = 1500;  // room for models that think before answering; the answer itself is capped at 120 words
 const MAX_QUESTION = 400;
 const SLUG = /^(team|roster|self)-[a-z0-9-]{1,80}$/;
 
@@ -86,24 +88,38 @@ async function withTimeout(promise, ms) {
   try { return await Promise.race([promise, t]); } finally { clearTimeout(timer); }
 }
 
-async function askGemini(system, user) {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new Error("no Gemini key");
+async function geminiOnce(model, key, system, user) {
+  const config = {temperature: 0.1, maxOutputTokens: MAX_OUTPUT};
+  if (/2\.5-flash/.test(model)) config.thinkingConfig = {thinkingBudget: 0};  // thinking would eat the output budget
   const r = await withTimeout(fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`, {
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: "POST",
       headers: {"content-type": "application/json", "x-goog-api-key": key},
       body: JSON.stringify({
         systemInstruction: {parts: [{text: system}]},
         contents: [{role: "user", parts: [{text: user}]}],
-        generationConfig: {temperature: 0.1, maxOutputTokens: 400},
+        generationConfig: config,
       }),
-    }), TIMEOUT_MS);
-  if (!r.ok) throw new Error(`Gemini ${r.status}`);
+    }), TIMEOUT_MS.Gemini);
+  if (!r.ok) {
+    const e = new Error(`Gemini ${r.status}`); e.status = r.status; throw e;
+  }
   const d = await r.json();
-  const text = (d.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
-  if (!text) throw new Error("Gemini empty");
+  const parts = d.candidates?.[0]?.content?.parts || [];
+  const text = parts.filter(p => !p.thought).map(p => p.text || "").join("").trim();
+  if (!text) throw new Error(`Gemini empty (${d.candidates?.[0]?.finishReason || "no candidate"})`);
   return text;
+}
+
+async function askGemini(system, user) {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error("no Gemini key");
+  try {
+    return await geminiOnce(GEMINI_MODEL, key, system, user);
+  } catch (e) {
+    if (e.status !== 404 || GEMINI_MODEL === GEMINI_FALLBACK) throw e;
+    return geminiOnce(GEMINI_FALLBACK, key, system, user);  // the configured model no longer exists
+  }
 }
 
 async function askOpenRouter(system, user) {
@@ -115,15 +131,16 @@ async function askOpenRouter(system, user) {
     body: JSON.stringify({
       model: OPENROUTER_MODEL,
       temperature: 0.1,
-      max_tokens: 400,
+      max_tokens: MAX_OUTPUT,
+      reasoning: {effort: "low", exclude: true}, // keep a thinking model short, and its thoughts out of the answer
       provider: {data_collection: "deny"}, // only providers that do not train on or keep the requests
       messages: [{role: "system", content: system}, {role: "user", content: user}],
     }),
-  }), TIMEOUT_MS);
+  }), TIMEOUT_MS.OpenRouter);
   if (!r.ok) throw new Error(`OpenRouter ${r.status}`);
   const d = await r.json();
-  const text = (d.choices?.[0]?.message?.content || "").trim();
-  if (!text) throw new Error("OpenRouter empty");
+  const text = (d.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  if (!text) throw new Error(`OpenRouter empty (${d.choices?.[0]?.finish_reason || "no choice"})`);
   return text;
 }
 
@@ -134,10 +151,16 @@ async function answer(facts, question, providers = PROVIDERS) {
   const tried = [];
   for (const [name, call] of providers) {
     try {
-      const text = await call(SYSTEM, user);
-      const extra = unsupportedNumbers(text, facts, question), tags = badTags(text, facts);
-      if (!extra.length && !tags.length) return {answer: text, model: name, tried};
-      tried.push(`${name}: rejected (not in the report: ${[...extra, ...tags.map(t => `[${t}]`)].join(", ")})`);
+      let text = await call(SYSTEM, user);
+      let bad = [...unsupportedNumbers(text, facts, question), ...badTags(text, facts).map(t => `[${t}]`)];
+      if (bad.length) {
+        // One correction: tell the model which figures are not in the report, and check again.
+        text = await call(SYSTEM, `${user}\n\nYour previous answer used ${bad.join(", ")}, which the REPORT does not contain. ` +
+                                    "Answer again using only figures and tags written in the REPORT.");
+        bad = [...unsupportedNumbers(text, facts, question), ...badTags(text, facts).map(t => `[${t}]`)];
+      }
+      if (!bad.length) return {answer: text, model: name, tried};
+      tried.push(`${name}: rejected after one correction (not in the report: ${bad.join(", ")})`);
     } catch (e) {
       tried.push(`${name}: ${e.message}`);
     }
@@ -166,9 +189,13 @@ module.exports = async function handler(req, res) {
   if (!r || !r.ok) return res.status(404).json({error: "Unknown report."});
   const facts = factsText(await r.json());
   const out = await answer(facts, q);
+  // What was tried, for the host's logs: never the question, the code or the answer.
+  console.log(JSON.stringify({ask: slug, ok: Boolean(out.answer), model: out.model, tried: out.tried}));
   if (!out.answer) {
-    return res.status(502).json({error: "No answer whose numbers all match the report. Read the rows directly, or ask again.",
-                                 tried: out.tried});
+    const rejected = out.tried.some(t => t.includes("rejected"));
+    return res.status(502).json({error: rejected
+      ? "No answer whose numbers all match the report. Read the rows directly, or ask again."
+      : "The AI services did not answer this time. Ask again in a minute.", tried: out.tried});
   }
   return res.status(200).json(out);
 };

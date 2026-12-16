@@ -234,7 +234,7 @@ def build(limit: int | None = None, resume: bool = False, workers: int = 1, fres
     shutil.copyfile(WEB / "api" / "ask.js", OUT / "api" / "ask.js")
     (OUT / "vercel.json").write_text(json.dumps({
         "headers": [{"source": "/(.*)", "headers": [{"key": "X-Robots-Tag", "value": "noindex, nofollow"}]}],
-        "functions": {"api/ask.js": {"maxDuration": 30}},
+        "functions": {"api/ask.js": {"maxDuration": 60}},
     }, indent=2), encoding="utf-8")
     print(f"{len(done)} reports in {OUT} ({time.time() - t0:.0f} s)")
 
@@ -344,7 +344,7 @@ has just changed players, how far each habit can be trusted. Nothing to install:
 <table>
   <tr><th>Criterion</th><th>Where to look</th></tr>
   <tr><td>Technological implementation</td><td>The code repository: a pipeline from the official GRID feeds to 1,261 reports,
-  78 tests (76 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog.</td></tr>
+  92 tests (90 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog.</td></tr>
   <tr><td>Design</td><td>This site: one flow from the opponent to a printable brief, filters, full-screen map, light and dark
   themes, phone layout.</td></tr>
   <tr><td>Potential impact</td><td>Most 2027 rosters changed players: of the eight VCT Americas partner teams, only one kept
@@ -537,7 +537,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
 .ask .chips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
 .ask .chips button { border:1px solid var(--line); background:var(--steel-2); border-radius:16px; padding:6px 10px; font-size:13px; cursor:pointer; }
 .ask textarea, .ask input { width:100%; border:1px solid var(--line); border-radius:7px; background:var(--bg); padding:10px; }
-.ask textarea { min-height:84px; resize:vertical; }
+.ask textarea { min-height:84px; resize:vertical; font:inherit; }
 .ask .go { margin-top:8px; min-height:44px; padding:0 18px; border:0; border-radius:7px; background:var(--alarm); color:#fff; font-weight:600; cursor:pointer; }
 .ask .go[disabled] { opacity:.6; cursor:wait; }
 .ask .codebox { display:flex; gap:8px; margin:8px 0 4px; } .ask .codebox input { flex:1; }
@@ -545,6 +545,16 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
 .ask .out { margin-top:16px; border-top:1px solid var(--line); padding-top:12px; white-space:pre-wrap; }
 .ask .out .cite { border:1px solid var(--line); background:var(--steel-2); border-radius:5px; padding:0 5px; font:600 13px var(--body); cursor:pointer; }
 .ask .meta { color:var(--ink-3); font-size:13px; margin-top:10px; } .ask .err { color:var(--own); }
+.ask .why { color:var(--ink-3); font-size:13px; margin:6px 0 0; padding-left:18px; white-space:normal; }
+.ask .tools { display:flex; gap:4px; align-items:center; }
+.ask .sz { min-width:40px; min-height:40px; border:1px solid var(--line); border-radius:7px; background:var(--steel-2);
+  font:600 18px/1 var(--body); cursor:pointer; color:var(--ink); }
+.ask .sz:focus-visible, .askgrip:focus-visible { outline:2px solid var(--alarm); outline-offset:2px; }
+.askgrip { position:absolute; left:-6px; top:0; bottom:0; width:12px; cursor:ew-resize; touch-action:none; }
+.askgrip::after { content:""; position:absolute; left:4px; top:50%; height:48px; margin-top:-24px; width:4px; border-radius:2px;
+  background:var(--line); }
+.askgrip:hover::after, .askgrip.on::after { background:var(--alarm); }
+@media (max-width:700px) { .askgrip, .ask .sz { display:none; } }
 @media print { .askbtn, .ask { display:none !important; } }
 @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style></head>
@@ -594,7 +604,12 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
 <div class="wrap"><iframe id="report" title="Scouting report" allow="fullscreen" allowfullscreen></iframe></div>
 <button class="askbtn" id="askopen" type="button" aria-controls="ask" aria-expanded="false" hidden>Ask the report</button>
 <aside class="ask" id="ask" hidden aria-label="Ask the report">
-  <header><h2>Ask the report</h2><button class="x" id="askclose" type="button" aria-label="Close">&times;</button></header>
+  <div class="askgrip" id="askgrip" role="separator" aria-orientation="vertical" aria-label="Drag to resize the panel"
+       tabindex="0" title="Drag to make the panel wider or narrower"></div>
+  <header><h2>Ask the report</h2><div class="tools">
+    <button class="sz" id="asknarrow" type="button" aria-label="Narrower panel" title="Narrower">&minus;</button>
+    <button class="sz" id="askwide" type="button" aria-label="Wider panel" title="Wider">+</button>
+    <button class="x" id="askclose" type="button" aria-label="Close">&times;</button></div></header>
   <div class="body">
     <p class="note">Ask about the report on screen, in any language. The answer uses only this report's figures, cites
     the rows it rests on, and every number in it is checked against the report. AI can still misread: click a citation
@@ -786,6 +801,30 @@ function askToggle(open) {
   if (open) { askLock(); (localStorage.getItem(CODE_KEY) ? $("#askq") : $("#askcode")).focus(); } else $("#askopen").focus();
 }
 $("#askopen").addEventListener("click", () => askToggle(askPanel.hidden));
+// Panel width: drag the left edge, use the - and + buttons, or the arrow keys on the edge; kept for the next visit.
+const WIDTH_KEY = "carryover-askw";
+function askWidth(w, keep = true) {
+  const max = Math.max(320, Math.min(1100, innerWidth - 40));
+  w = Math.round(Math.min(max, Math.max(320, w)));
+  askPanel.style.width = w + "px";
+  if (keep) localStorage.setItem(WIDTH_KEY, String(w));
+}
+if (localStorage.getItem(WIDTH_KEY) && innerWidth > 700) askWidth(Number(localStorage.getItem(WIDTH_KEY)), false);
+const panelWidth = () => askPanel.getBoundingClientRect().width;
+$("#asknarrow").addEventListener("click", () => askWidth(panelWidth() - 160));
+$("#askwide").addEventListener("click", () => askWidth(panelWidth() + 160));
+const grip = $("#askgrip");
+grip.addEventListener("pointerdown", e => {
+  grip.setPointerCapture(e.pointerId); grip.classList.add("on");
+  const move = ev => askWidth(innerWidth - ev.clientX, false);
+  const up = () => { grip.classList.remove("on"); askWidth(panelWidth());
+    grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); };
+  grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up);
+});
+grip.addEventListener("keydown", e => {
+  if (e.key === "ArrowLeft") { askWidth(panelWidth() + 40); e.preventDefault(); }
+  if (e.key === "ArrowRight") { askWidth(panelWidth() - 40); e.preventDefault(); }
+});
 $("#askclose").addEventListener("click", () => askToggle(false));
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !askPanel.hidden) askToggle(false); });
 $("#asksave").addEventListener("click", () => {
@@ -818,7 +857,15 @@ async function ask() {
                                       body: JSON.stringify({slug: s, question: q, code})});
     const d = await r.json().catch(() => ({error: "No answer from the server."}));
     if (r.status === 401) localStorage.removeItem(CODE_KEY);
-    if (!r.ok) { askOut.innerHTML = '<p class="err"></p>'; askOut.firstChild.textContent = d.error || "Something went wrong."; askLock(); return; }
+    if (!r.ok) {
+      askOut.innerHTML = '<p class="err"></p>'; askOut.firstChild.textContent = d.error || "Something went wrong.";
+      if (Array.isArray(d.tried) && d.tried.length) {  // what each model did, so a failure can be read and reported
+        const ul = document.createElement("ul"); ul.className = "why";
+        d.tried.forEach(t => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+        askOut.appendChild(ul);
+      }
+      askLock(); return;
+    }
     const esc = String(d.answer).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
     askOut.innerHTML = esc.replace(/\\[([A-Za-z]*\\d+|Op)\\]/g, '<button type="button" class="cite" data-tag="$1">$1</button>')
       + '<div class="meta">Answered by ' + (d.model === "Gemini" ? "Gemini" : "a model on OpenRouter")
