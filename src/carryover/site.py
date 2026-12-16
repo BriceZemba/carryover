@@ -316,7 +316,7 @@ has just changed players, how far each habit can be trusted. Nothing to install:
   patch. With a composition or patch chosen, each share is recounted over those rounds only (marked with *).</li>
   <li><b>Open Rounds to check on VOD</b> under a set-up: the latest games with it, and the round numbers, to confirm it
   on footage before the meeting.</li>
-  <li><b>Game plan (AI)</b> writes a one-page plan for the staff from the report on screen: three set-ups to prepare,
+  <li><i>Optional, AI.</i> <b>Game plan (AI)</b> writes a one-page plan for the staff from the report on screen: three set-ups to prepare,
   who to watch, and the rounds to review. <b>Player brief, translated (AI)</b> gives the report's content in English, French,
   Spanish or Portuguese for the players. Both cite their rows, have every number checked against the report, and print.
   They use the judges' access code, like <b>Ask the report</b>.</li>
@@ -657,9 +657,9 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
       <label class="switch"><input type="checkbox" id="agents" aria-labelledby="agentst"><span></span></label>
       <div><div class="t" id="agentst"></div><div class="d" id="agentsd"></div></div>
     </div>
-    <div class="actions"><button type="button" class="copy aidoc" data-task="plan" hidden>Game plan (AI)</button>
-      <button type="button" class="copy aidoc" data-task="brief" hidden>Player brief, translated (AI)</button>
-      <button type="button" class="copy" id="copy">Copy link to this report</button></div>
+    <div class="actions"><button type="button" class="copy" id="copy">Copy link to this report</button>
+      <button type="button" class="copy aidoc" data-task="plan" hidden>Game plan (AI)</button>
+      <button type="button" class="copy aidoc" data-task="brief" hidden>Player brief, translated (AI)</button></div>
   </div>
 </section>
 <div class="wrap"><iframe id="report" title="Scouting report" allow="fullscreen" allowfullscreen></iframe></div>
