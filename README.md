@@ -43,6 +43,8 @@ Built for the Cloud9 x JetBrains: Sky's The Limit Hackathon 2026, Category 1 (VA
 
 A VALORANT coach preparing for a match spends hours scrubbing VODs to find where the opponent places trapwires, alarm bots, cameras and walls. That work assumes the opponent has played together. After an offseason, many have not: their history is spread over the players' previous teams, and nobody knows which of those habits survived the move. This is the common case, not the exception: in the data provided for the hackathon, 40 of the 74 teams that played in 2026 took in two or more new players during the year. And the top level is about to start a season the same way. For 2027 Riot cut each VCT league to eight partner teams; of the eight Americas partners, only 100 Thieves kept its 2026 five, and on 5 December 2026 three of them (KRÜ Esports, LOUD and MIBR) had not named a single player, with the Kickoffs starting in January. Across the 32 partner teams worldwide, 17 had a full five confirmed that day and 8 had none ([TalkEsport, updated 5 December 2026](https://www.talkesport.com/news/valorant/vct-2027-rosters/)). Category 1 asks for exactly this kind of scouting: visual, with sample sizes, usable without technical skills. Carryover answers it for the case where scouting is hardest, a roster that is new, and tells the coach two things before the match: which set-ups to prepare a plan against, and which to check again after the opponent's first match.
 
+Cloud9 is part of this turnover itself: it stepped away from competitive VALORANT on 4 December 2026, after Riot did not renew its VCT partnership for 2027 ([TalkEsport](https://www.talkesport.com/news/valorant/cloud9-steps-away-competitive-valorant-jack-etienne/)). So Carryover is built for the coach of any team, first of all one that faces a roster it has never seen. **Scout Cloud9** runs on Cloud9's and Cloud9 GC's 2025-2026 matches, as the Category 1 brief asks, and the same report reads any other team's own matches in *Established team* mode.
+
 ### What Category 1 asks, and where the report answers it
 
 | The brief asks for | Where Carryover answers it |
@@ -200,6 +202,7 @@ Checked from a fresh clone on 2026-12-16: `pip install -e .[dev]` took 4 min 5 s
 - **GRID** official esports data provided for the hackathon (VCT Americas 2025, Masters Toronto 2025, Game Changers 2025-2026). It is not in this repository; the hosted demo shows aggregates only.
 - **valorant-api.com** (`/v1/maps`), a community API: map location names and the minimap orientation, names and numbers only (`tools/fetch_callouts.py`). No images.
 - **TalkEsport**, ["Every VCT 2027 Roster So Far"](https://www.talkesport.com/news/valorant/vct-2027-rosters/), updated 5 December 2026: the 2027 roster figures in [Why it matters](#why-it-matters).
+- **TalkEsport**, ["Cloud9 Leaves VALORANT: Non-Partner Team 'Not Viable'"](https://www.talkesport.com/news/valorant/cloud9-steps-away-competitive-valorant-jack-etienne/): Cloud9's exit from competitive VALORANT in [Why it matters](#why-it-matters).
 - Public ability descriptions and patch notes: used to check the counter ideas.
 
 ## Compliance
