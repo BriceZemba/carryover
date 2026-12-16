@@ -16,6 +16,7 @@ import re
 import shutil
 import time
 from datetime import date
+from pathlib import Path
 
 import pandas as pd
 
@@ -23,11 +24,13 @@ from . import backtest, config, habits, maps, scout, utility
 
 OUT = config.CACHE_DIR / "site"
 DATA = config.CACHE_DIR / "site_data"  # computed reports, kept out of the site so a restyle only re-renders
+WEB = Path(__file__).resolve().parents[2] / "web"  # files served as they are: the assistant's function
 MIN_ROUNDS = 20         # rounds on a map and side before a report is listed
 SIDES = {"defender": "defense", "attacker": "attack"}
 MIN_FLOOR_CELLS = 8000  # maps with too few positions on record for a whole floor plan (Summit, new in 2026) are left out
 LINEUP_KEEP = 4         # a series belongs to the current lineup when it has at least 4 of its 5 latest players
 CASE = "roster-3429-2026-07-13-lotus-agents"  # opened by default: the Cloud9 GC case study
+SELF_TEAMS = {"79": "Cloud9", "3429": "Cloud9 GC"}  # self-scouting: Cloud9's own teams, on their latest lineup
 
 
 def _slug(*parts: str) -> str:
@@ -91,6 +94,19 @@ def _catalog_side(side: str) -> list[dict]:
                             "team_id": str(team_id),
                             "team": str(teams.get(team_id, team_id)), "map": map_name, "after": start,
                             "rounds": int(n), "latest": g.date.max(), "players": lineup})
+    for team_id in SELF_TEAMS:  # also when the team has not played in 2026 (Cloud9's VCT team: 2025 only)
+        g = pr[pr.team_id == team_id]
+        if not len(g):
+            continue
+        start = lineup_start(g)
+        cur = g[g.date >= start]
+        last = cur.sort_values("date").series_id.iloc[-1]
+        lineup = sorted({str(names.get(p, p)) for p in cur[cur.series_id == last].player_id}, key=str.lower)
+        for map_name, n in _rounds_by_map(cur).items():
+            if n >= MIN_ROUNDS and _drawable(map_name):
+                out.append({"kind": "self", "side": side, "slug": _slug("self", team_id, map_name) + tail,
+                            "team_id": team_id, "team": str(teams.get(team_id, SELF_TEAMS[team_id])), "map": map_name,
+                            "after": start, "rounds": int(n), "latest": g.date.max(), "players": lineup})
     for c in backtest.cohorts():
         after = pr[(pr.team_id == c["team_id"]) & (pr.date >= c["start"])]
         for map_name, n in _rounds_by_map(after).items():
@@ -110,8 +126,8 @@ def _catalog_side(side: str) -> list[dict]:
 
 
 def build_report(e: dict) -> scout.Report:
-    if e["kind"] == "team":
-        return scout.team_report(e["team_id"], e["map"], after=e["after"], side=e["side"],
+    if e["kind"] in ("team", "self"):
+        return scout.team_report(e["team_id"], e["map"], after=e["after"], side=e["side"], self_scout=e["kind"] == "self",
                                  period="from matches with their current lineup (4 or more of its 5 players)")
     return scout.roster_report(e["players"], e["map"], e["before"], check_team=e["team_id"], agents=e["agents"],
                                side=e["side"])
@@ -119,11 +135,11 @@ def build_report(e: dict) -> scout.Report:
 
 def _menu(entries: list[dict]) -> dict:
     """What the coach page needs to fill its pickers; nothing else."""
-    teams, rosters = {}, {}
+    teams, rosters, selfs = {}, {}, {}
     for e in entries:
         side = SIDES[e["side"]]
-        if e["kind"] == "team":
-            t = teams.setdefault(e["team_id"], {"name": e["team"], "latest": e["latest"], "players": e["players"], "maps": {}})
+        if e["kind"] in ("team", "self"):
+            t = (teams if e["kind"] == "team" else selfs).setdefault(e["team_id"], {"name": e["team"], "latest": e["latest"], "players": e["players"], "maps": {}})
             t["maps"].setdefault(e["map"], {})[side] = {"slug": e["slug"], "rounds": e["rounds"], "since": e["after"],
                                                         "own": e.get("own", 0)}
         else:
@@ -140,7 +156,7 @@ def _menu(entries: list[dict]) -> dict:
         if path.exists():
             bt = pd.read_parquet(path).sum(numeric_only=True)
             trust[word] = {"agents": f"{bt.added_used / bt.added_n:.0%}", "day_one": f"{bt.x_own_used / bt.x_own_n:.0%}"}
-    return {"teams": teams, "rosters": rosters, "case": CASE, "trust": trust}
+    return {"teams": teams, "rosters": rosters, "self": selfs, "case": CASE, "trust": trust}
 
 
 def _one(e: dict) -> tuple[dict, str | None]:
@@ -161,7 +177,16 @@ def _one(e: dict) -> tuple[dict, str | None]:
     if rep is None or not rep.items:
         return e, None
     e = {**e, "own": sum(it.layer == "own" for it in rep.items)}
-    return e, scout.render(rep, floor_href=f"../floors/{e['map']}.png", embedded=True, method_href="../method.html")
+    html_page = scout.render(rep, floor_href=f"../floors/{e['map']}.png", embedded=True, method_href="../method.html")
+    return e, (html_page, json.dumps(scout.facts(rep), ensure_ascii=False, separators=(",", ":")))
+
+
+def _kept(e: dict) -> dict:
+    import pickle
+
+    path = DATA / f"{e['slug']}.pkl"
+    rep = pickle.loads(path.read_bytes()) if path.exists() else None
+    return {**e, "own": sum(it.layer == "own" for it in rep.items)} if rep else e
 
 
 def build(limit: int | None = None, resume: bool = False, workers: int = 1, fresh: bool = False) -> None:
@@ -187,11 +212,14 @@ def build(limit: int | None = None, resume: bool = False, workers: int = 1, fres
     done, todo, t0 = [], [], time.time()
     for e in entries:
         (done if resume and (OUT / "r" / f"{e['slug']}.html").exists() else todo).append(e)
+    done = [_kept(e) for e in done]  # a kept page still needs its count of set-ups of their own for the menu
     print(f"{len(done)} reports kept, {len(todo)} to build with {workers} workers", flush=True)
     with ProcessPoolExecutor(max_workers=workers) as pool:
         for i, (e, page) in enumerate(pool.map(_one, todo, chunksize=4), 1):
             if page:
-                (OUT / "r" / f"{e['slug']}.html").write_text(page, encoding="utf-8")
+                page_html, page_facts = page
+                (OUT / "r" / f"{e['slug']}.html").write_text(page_html, encoding="utf-8")
+                (OUT / "r" / f"{e['slug']}.json").write_text(page_facts, encoding="utf-8")
                 done.append(e)
             if i % 25 == 0:
                 print(f"{i}/{len(todo)} built, {time.time() - t0:.0f} s", flush=True)
@@ -200,9 +228,13 @@ def build(limit: int | None = None, resume: bool = False, workers: int = 1, fres
     menu = _menu(done)
     (OUT / "index.html").write_text(index_page(menu), encoding="utf-8")
     (OUT / "method.html").write_text(method_page(), encoding="utf-8")
+    (OUT / "judges.html").write_text(judges_page(), encoding="utf-8")
     (OUT / "robots.txt").write_text("User-agent: *\nDisallow: /\n", encoding="utf-8")
+    (OUT / "api").mkdir(exist_ok=True)  # the assistant's serverless function; its keys live in the host's settings
+    shutil.copyfile(WEB / "api" / "ask.js", OUT / "api" / "ask.js")
     (OUT / "vercel.json").write_text(json.dumps({
         "headers": [{"source": "/(.*)", "headers": [{"key": "X-Robots-Tag", "value": "noindex, nofollow"}]}],
+        "functions": {"api/ask.js": {"maxDuration": 30}},
     }, indent=2), encoding="utf-8")
     print(f"{len(done)} reports in {OUT} ({time.time() - t0:.0f} s)")
 
@@ -213,6 +245,133 @@ def index_page(menu: dict) -> str:
             .replace("__FONTS__", scout.FONTS).replace("__THEMEHEAD__", scout.THEME_HEAD)
             .replace("__THEMETOGGLE__", scout.THEME_TOGGLE).replace("__THEMEJS__", scout.THEME_JS))
 
+
+
+DOC_CSS = """
+.doc { max-width:860px; } .doc h2 { margin-top:40px; } .doc p, .doc li, .doc dd { color:var(--ink-2); }
+.doc ul, .doc ol { padding-left:22px; } .doc li { margin:8px 0; } .doc a { color:var(--ink); }
+.back { display:inline-flex; align-items:center; min-height:44px; font-weight:500; color:var(--ink); }
+.doc dl { display:grid; grid-template-columns:max-content 1fr; gap:8px 18px; margin:12px 0; }
+.doc dt { font-weight:600; color:var(--ink); } .doc dd { margin:0; }
+.doc table { border-collapse:collapse; width:100%; margin:12px 0; font-size:15px; }
+.doc th, .doc td { text-align:left; vertical-align:top; padding:9px 10px; border-bottom:1px solid var(--line); }
+.doc th { color:var(--ink); font-weight:600; } .doc td { color:var(--ink-2); }
+.try { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; margin:14px 0; padding:0; list-style:none; }
+.try li { margin:0; border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+.try a { display:block; font-weight:600; margin-bottom:4px; }
+@media (max-width: 640px) { .doc dl { grid-template-columns:1fr; } .doc dt { margin-top:8px; } }
+"""
+
+
+def _doc(title: str, body: str) -> str:
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{title} · Carryover</title>{scout.THEME_HEAD}{scout.FONTS}<style>{scout.CSS}{DOC_CSS}</style></head>
+<body>
+<header class="top"><div class="brand">Carryover<span>VALORANT utility scouting</span></div>{scout.THEME_TOGGLE}</header>
+<main class="doc">
+<a class="back" href="./">&larr; Back to the coach page</a>
+{body}
+</main>
+<script>{scout.THEME_JS}</script>
+</body></html>"""
+
+
+def judges_page() -> str:
+    """A guided tour for judges: what to try, what each part of a report means, and where the evidence is."""
+    return _doc("For judges", """
+<h1>For judges: Carryover in five minutes</h1>
+<p class="subtitle">Carryover is a scouting report for VALORANT coaches, built for Category 1 (Tactical Scouting, Utility
+Placement). It shows where an opponent sets its utility on each map and side, who holds the Operator, and, for a team that
+has just changed players, how far each habit can be trusted. Nothing to install: every page below is live.</p>
+
+<h2>Four things to try</h2>
+<ol class="try">
+  <li><a href="./#team-3429-haven">1. An established team: Cloud9 GC, Haven, defense</a>Read the sentence at the top, then
+  hover marker 1 on the map: the matching row lights up, with its counter idea underneath. Press <b>Full screen</b> above
+  the map for a larger view.</li>
+  <li><a href="./#team-53005-split">2. The Operator: Team Liquid Visa, Split, defense</a>Scroll to <b>Operator on
+  defense</b>: the sentence under the title says who holds it and when the kills come (first 20 s, 20 to 40 s, after
+  40 s); below are opening kills and the angles drawn as arrows between named locations.</li>
+  <li><a href="./#roster-3429-2026-07-13-lotus-agents">3. A new roster: Cloud9 GC, Lotus, before its first match</a>Built
+  only from the players' matches on their previous teams before 13 July 2026. Scroll to <b>Checked against what Cloud9 GC
+  then did</b> and <b>How far to trust it</b>.</li>
+  <li><a href="./#self-3429-haven">4. Scout Cloud9 itself: Cloud9 GC, Haven, defense</a>The same report on our own
+  matches, read as an opponent's analyst would. The higher a share, the more predictable we are; each set-up lists what an
+  opponent may try, and <b>Rounds to check on VOD</b> gives the matches and round numbers to review.</li>
+</ol>
+
+<h2>How to use the coach page</h2>
+<ol>
+  <li><b>Choose the opponent.</b> <i>Established team</i> reads a team from its current lineup's matches. <i>New roster</i>
+  reads a team that changed two or more players from each player's history on their previous teams. You can also search a
+  team or a player by name in the top bar (press <kbd>/</kbd>). <i>Scout Cloud9</i> runs the same report on Cloud9's own
+  matches.</li>
+  <li><b>Choose the side and the map.</b> The red number on a map button is how many set-ups of their own the opponent has
+  there: start with the highest.</li>
+  <li><b>For a new roster</b>, the switch <i>Only the agents of their first match</i> narrows the report to those agents; the
+  trust figures change with it.</li>
+  <li><b>Narrow it down</b> with the filters above the map: player, agent, ability, the team's composition and the game
+  patch. With a composition or patch chosen, each share is recounted over those rounds only (marked with *).</li>
+  <li><b>Open Rounds to check on VOD</b> under a set-up: the latest games with it, and the round numbers, to confirm it
+  on footage before the meeting.</li>
+  <li><b>Copy link to this report</b> gives the exact page to share with the staff. <b>Print or save PDF</b> on a report gives
+  a two-page brief.</li>
+</ol>
+
+<h2>How to read a report</h2>
+<dl>
+  <dt>The headline</dt><dd>The set-up to prepare for first, with its numbers: how many rounds out of the rounds played with
+  that agent, and when it is set.</dd>
+  <dt>Coloured marker</dt><dd>One of the opponent's set-ups: casts of one ability within 3 m of each other. The ring around
+  it is its spread. Colour is the utility family (trap or alarm, camera or device, wall or slow).</dd>
+  <dt>Grey dashed ring</dt><dd>A league standard for the same agents that this opponent does not use.</dd>
+  <dt>Their own</dt><dd>Other teams rarely set this ability there: general preparation would miss it.</dd>
+  <dt>Standard</dt><dd>The opponent uses it, and so does the rest of the league.</dd>
+  <dt>89% 34/38</dt><dd>Set in 34 of the 38 rounds played on that side with that agent.</dd>
+  <dt>Buy phase, 0-20 s</dt><dd>When it is usually set, and the share of casts in that window.</dd>
+  <dt>Counter idea</dt><dd>A suggestion written for that ability and side, filled in with the set-up's place, timing and count.
+  Not a tested play, and the page says so.</dd>
+  <dt>Kills by time</dt><dd>For an Operator holder or angle: the share of kills in the first 20 s after the buy phase,
+  between 20 and 40 s, and after 40 s.</dd>
+  <dt>Operator angle</dt><dd>The shooter's named location to the victims', with kills, opening kills (first kill of the round)
+  and the median time.</dd>
+  <dt>Thin evidence</dt><dd>An agent with fewer than 3 series of history: read with care.</dd>
+</dl>
+
+<h2>Where each judging criterion is answered</h2>
+<table>
+  <tr><th>Criterion</th><th>Where to look</th></tr>
+  <tr><td>Technological implementation</td><td>The code repository: a pipeline from the official GRID feeds to 1,261 reports,
+  62 tests (60 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog.</td></tr>
+  <tr><td>Design</td><td>This site: one flow from the opponent to a printable brief, filters, full-screen map, light and dark
+  themes, phone layout.</td></tr>
+  <tr><td>Potential impact</td><td>Most 2027 rosters changed players: of the eight VCT Americas partner teams, only one kept
+  its 2026 five. Try the third example above, then <a href="method.html">How the numbers are made</a>.</td></tr>
+  <tr><td>Quality of the idea</td><td>Trust figures measured on real roster changes, and the split between league standards
+  and what is specific to the opponent.</td></tr>
+  <tr><td>Presentation</td><td>The demo video and the repository's README.</td></tr>
+</table>
+
+<h2>What the numbers rest on</h2>
+<ul>
+  <li>857 series of official GRID data (VCT Americas 2025, Masters Toronto 2025, Game Changers 2025-2026); rounds per game
+  match the official scores in 2,080 of 2,081 games.</li>
+  <li>A backtest on 40 rosters reshuffled in 2026: once the roster's agents were known, 73% of the set-ups that only the
+  players' own history showed were used again on defense (104 of 142), 79% on attack (106 of 134). Before any match, 40%
+  and 43%, because players often switch agents after a move.</li>
+  <li>The full method: <a href="method.html">How the numbers are made</a>.</li>
+</ul>
+
+<h2>Limits we state up front</h2>
+<ul>
+  <li>The data records where an ability was cast from, not where it landed, so thrown utility is left out rather than
+  drawn in the wrong place.</li>
+  <li>Counter ideas are suggestions, not plays tested against the team.</li>
+  <li>Only aggregates are shown, never individual casts; this demo is taken down after the judging period.</li>
+</ul>
+""")
 
 
 def method_page() -> str:
@@ -237,6 +396,14 @@ def method_page() -> str:
 <p>Official GRID esports data provided for the Cloud9 x JetBrains hackathon: VCT Americas 2025, Masters Toronto 2025 and
 Game Changers 2025-2026. An established team is read from the matches of its current lineup (4 or more of its 5 players);
 a new roster from each player's matches on their previous teams, before the date the roster first played.</p>
+<h2>Other sources</h2>
+<ul>
+  <li>Map location names and the standard minimap orientation: the community API at valorant-api.com (<code>/v1/maps</code>),
+  names and numbers only; no images are used.</li>
+  <li>The figures on 2027 roster changes quoted on the For judges page and in the submission: TalkEsport, "Every VCT 2027 Roster
+  So Far", updated 5 December 2026.</li>
+  <li>The counter ideas were checked against public descriptions of each ability and its patch notes.</li>
+</ul>
 <h2>Set-ups, the league reference and the Operator</h2>
 <ul>{notes}</ul>
 <h2>Trust figures</h2>
@@ -246,7 +413,7 @@ against what the new team actually ran, on each side. The figures shown on a rep
 <h2>What is shown, and what is not</h2>
 <p>Only aggregates: a set-up is drawn as one marker with its spread, never as individual casts, and an Operator angle
 is drawn between two named locations. This demo is removed after the judging period.</p>
-<p>Carryover isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially
+<p>Carryover is an independent hackathon project, not owned or endorsed by Cloud9 or JetBrains. It isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially
 involved in producing or managing Riot Games properties. Riot Games, VALORANT and all associated properties are trademarks
 or registered trademarks of Riot Games, Inc. Floor plans are drawn from player positions; no game art is used.</p>
 </main>
@@ -285,7 +452,7 @@ button, select, input { font:inherit; color:inherit; }
   font-weight:500; font-size:14px; color:var(--ink-2); }
 .theme button:hover { background:var(--steel-2); color:var(--ink); }
 .theme button[aria-pressed="true"] { background:var(--ink); color:var(--bg); }
-.search { position:relative; flex:1 1 300px; max-width:440px; }
+.search { position:relative; flex:0 1 300px; max-width:300px; }
 .search input { width:100%; min-height:44px; border:1px solid var(--line); border-radius:7px; background:var(--bg);
   padding:0 44px 0 12px; font-size:16px; }
 .search input::placeholder { color:var(--ink-3); }
@@ -355,6 +522,30 @@ iframe { display:block; width:100%; border:0; min-height:900px; background:var(-
 footer { background:var(--steel); margin-top:24px; }
 footer .wrap { padding-top:28px; padding-bottom:40px; color:var(--ink-2); font-size:15px; }
 footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
+.askbtn[hidden] { display:none; }
+.askbtn { position:fixed; right:20px; bottom:20px; z-index:20; min-height:48px; padding:0 18px; border:0; border-radius:24px;
+  background:var(--ink); color:var(--bg); font-weight:600; box-shadow:0 6px 20px rgb(0 0 0 / .25); cursor:pointer; }
+.askbtn:focus-visible, .ask button:focus-visible, .ask textarea:focus-visible, .ask input:focus-visible { outline:2px solid var(--alarm); outline-offset:2px; }
+.ask { position:fixed; top:0; right:0; bottom:0; z-index:30; width:min(420px,100vw); background:var(--bg); color:var(--ink);
+  border-left:1px solid var(--line); box-shadow:-8px 0 28px rgb(0 0 0 / .18); display:flex; flex-direction:column; }
+.ask[hidden] { display:none; }
+.ask header { display:flex; justify-content:space-between; align-items:center; padding:16px 18px 6px; }
+.ask h2 { margin:0; font:600 20px var(--head); }
+.ask .x { min-width:44px; min-height:44px; border:0; background:transparent; font-size:22px; cursor:pointer; }
+.ask .body { padding:0 18px 18px; overflow-y:auto; flex:1; }
+.ask .note { color:var(--ink-3); font-size:14px; margin:4px 0 12px; }
+.ask .chips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+.ask .chips button { border:1px solid var(--line); background:var(--steel-2); border-radius:16px; padding:6px 10px; font-size:13px; cursor:pointer; }
+.ask textarea, .ask input { width:100%; border:1px solid var(--line); border-radius:7px; background:var(--bg); padding:10px; }
+.ask textarea { min-height:84px; resize:vertical; }
+.ask .go { margin-top:8px; min-height:44px; padding:0 18px; border:0; border-radius:7px; background:var(--alarm); color:#fff; font-weight:600; cursor:pointer; }
+.ask .go[disabled] { opacity:.6; cursor:wait; }
+.ask .codebox { display:flex; gap:8px; margin:8px 0 4px; } .ask .codebox input { flex:1; }
+.ask .codebox button { min-height:44px; padding:0 14px; border:1px solid var(--line); border-radius:7px; background:var(--steel-2); cursor:pointer; }
+.ask .out { margin-top:16px; border-top:1px solid var(--line); padding-top:12px; white-space:pre-wrap; }
+.ask .out .cite { border:1px solid var(--line); background:var(--steel-2); border-radius:5px; padding:0 5px; font:600 13px var(--body); cursor:pointer; }
+.ask .meta { color:var(--ink-3); font-size:13px; margin-top:10px; } .ask .err { color:var(--own); }
+@media print { .askbtn, .ask { display:none !important; } }
 @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style></head>
 <body>
@@ -363,7 +554,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
   <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Find a team or a player"
     aria-label="Find a team or a player" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list">
   <kbd aria-hidden="true">/</kbd><ul class="results" id="results" role="listbox" hidden></ul></div>
-<div class="tools">__THEMETOGGLE__<a href="method.html">How the numbers are made</a></div></header>
+<div class="tools">__THEMETOGGLE__<a href="judges.html">For judges</a><a href="method.html">How the numbers are made</a></div></header>
 <section class="wrap intro">
   <h1>Where will they set up, and who holds the Operator?</h1>
   <p class="lede">Pick an opponent, a side and a map. For a team that changed players, the report is built from each
@@ -377,10 +568,11 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
       the timing. Print the brief for the team.</span></li>
   </ol>
   <div class="picker">
-    <div class="group"><span id="model">Opponent</span>
+    <div class="group"><span id="model">Report on</span>
       <div class="seg" id="mode" role="group" aria-labelledby="model">
         <button type="button" data-mode="roster" aria-pressed="true">New roster</button>
         <button type="button" data-mode="team" aria-pressed="false">Established team</button>
+        <button type="button" data-mode="self" aria-pressed="false" title="Cloud9's own matches: what opponents can read on us">Scout Cloud9</button>
       </div></div>
     <div class="group grow"><label for="who">Team</label><select id="who"></select></div>
     <div class="group"><span id="sidel">Side</span>
@@ -399,11 +591,36 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
     <div class="actions"><button type="button" class="copy" id="copy">Copy link to this report</button></div>
   </div>
 </section>
-<div class="wrap"><iframe id="report" title="Scouting report"></iframe></div>
+<div class="wrap"><iframe id="report" title="Scouting report" allow="fullscreen" allowfullscreen></iframe></div>
+<button class="askbtn" id="askopen" type="button" aria-controls="ask" aria-expanded="false" hidden>Ask the report</button>
+<aside class="ask" id="ask" hidden aria-label="Ask the report">
+  <header><h2>Ask the report</h2><button class="x" id="askclose" type="button" aria-label="Close">&times;</button></header>
+  <div class="body">
+    <p class="note">Ask about the report on screen, in any language. The answer uses only this report's figures, cites
+    the rows it rests on, and every number in it is checked against the report. AI can still misread: click a citation
+    to check it.</p>
+    <div id="asklock">
+      <p class="note"><b>Reserved for the judges during the hackathon.</b> Enter the access code given in the submission.</p>
+      <div class="codebox"><input id="askcode" type="password" autocomplete="off" aria-label="Access code" placeholder="Access code">
+        <button id="asksave" type="button">Use code</button></div>
+    </div>
+    <div class="chips" id="askchips">
+      <button type="button">What should we prepare for first?</button>
+      <button type="button">Who holds the Operator, and from where?</button>
+      <button type="button">Which of their set-ups are their own?</button>
+      <button type="button">Résume ce rapport en trois points.</button>
+      <button type="button">¿Qué debemos preparar contra ellos?</button>
+    </div>
+    <label class="note" for="askq">Your question</label>
+    <textarea id="askq" maxlength="400" placeholder="For example: what do they set at C Site, and when?"></textarea>
+    <button class="go" id="askgo" type="button">Ask</button>
+    <div class="out" id="askout" aria-live="polite" hidden></div>
+  </div>
+</aside>
 <footer id="how"><div class="wrap">
   <p><b>How the numbers are made:</b> the data, the method and the trust figures are on their own page,
   <a href="method.html">How the numbers are made</a>. Only aggregates are shown; this demo is removed after the judging period.</p>
-  <p>Carryover isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially
+  <p>Carryover is an independent hackathon project, not owned or endorsed by Cloud9 or JetBrains. It isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially
   involved in producing or managing Riot Games properties. Riot Games, VALORANT and all associated properties are trademarks
   or registered trademarks of Riot Games, Inc. Floor plans are drawn from player positions; no game art is used.
   Built __BUILT__.</p>
@@ -416,18 +633,20 @@ const fmt = d => { const [y, m, day] = d.slice(0, 10).split("-"); return `${+day
 const title = s => s.charAt(0).toUpperCase() + s.slice(1);
 let state = {mode:"roster", who:null, side:"defense", map:null, agents:true};
 
+const teamLike = () => state.mode === "team" || state.mode === "self";
+const book = () => state.mode === "self" ? MENU.self : MENU.teams;
 function options() {
-  if (state.mode === "team")
-    return Object.entries(MENU.teams).sort((a, b) => a[1].name.localeCompare(b[1].name))
-      .map(([k, t]) => [k, t.name]);
+  if (teamLike())
+    return Object.entries(book()).sort((a, b) => a[1].name.localeCompare(b[1].name))
+      .map(([k, t]) => [k, state.mode === "self" ? `${t.name} (our own matches)` : t.name]);
   return Object.entries(MENU.rosters).sort((a, b) => a[1].team.localeCompare(b[1].team) || a[1].first.localeCompare(b[1].first))
     .map(([k, r]) => [k, `${r.team} · new roster, ${fmt(r.first)}`]);
 }
-function entry() { return state.mode === "team" ? MENU.teams[state.who] : MENU.rosters[state.who]; }
+function entry() { return teamLike() ? book()[state.who] : MENU.rosters[state.who]; }
 function cell(e, map) { return e && e.maps[map] ? e.maps[map][state.side] : null; }
 function slug() {
   const m = cell(entry(), state.map); if (!m) return null;
-  if (state.mode === "team") return m.slug;
+  if (teamLike()) return m.slug;
   return state.agents ? m.agents_slug : m.day_one_slug;
 }
 function renderPickers() {
@@ -436,7 +655,9 @@ function renderPickers() {
   sel.innerHTML = options().map(([k, n]) => `<option value="${k}">${n.replace(/</g, "&lt;")}</option>`).join("");
   sel.value = state.who;
   const e = entry();
-  $("#whohint").textContent = !e ? "" : state.mode === "team"
+  $("#whohint").textContent = !e ? "" : state.mode === "self"
+    ? `Self-scouting: what an opponent's analyst can read on ${e.name} from its current lineup's matches (latest ${fmt(e.latest)}).`
+    : state.mode === "team"
     ? `Latest match on any map: ${fmt(e.latest)}. Each map uses the current lineup's matches only.`
     : `Players: ${e.players.join(", ")}. Report built only from matches before ${fmt(e.first)}.`;
   const sides = new Set(Object.values(e.maps).flatMap(v => Object.keys(v)));
@@ -447,8 +668,8 @@ function renderPickers() {
   const maps = Object.keys(e.maps).filter(m => cell(e, m)).sort();
   if (!maps.includes(state.map)) state.map = maps[0];
   $("#maps").innerHTML = maps.map(m => {
-    const c = cell(e, m), n = state.mode === "team" ? `<small>${c.rounds} rounds</small>` : "";
-    const own = state.mode === "team" ? c.own : (state.agents ? c.own_agents : c.own_day_one);
+    const c = cell(e, m), n = teamLike() ? `<small>${c.rounds} rounds</small>` : "";
+    const own = teamLike() ? c.own : (state.agents ? c.own_agents : c.own_day_one);
     const o = own ? `<span class="own" title="${own} set-up${own > 1 ? "s" : ""} of their own">${own}</span>` : "";
     return `<button type="button" data-map="${m}" aria-pressed="${m === state.map}">${title(m)}${n}${o}</button>`;
   }).join("");
@@ -491,6 +712,8 @@ for (const [k, t] of Object.entries(MENU.teams)) {
   INDEX_Q.push({text: t.name, label: t.name, hint: "Established team", mode: "team", who: k});
   for (const p of t.players || []) INDEX_Q.push({text: p, label: p, hint: `${t.name}, lineup of ${fmt(t.latest)}`, mode: "team", who: k});
 }
+for (const [k, t] of Object.entries(MENU.self || {}))
+  INDEX_Q.push({text: t.name, label: t.name + " (self-scout)", hint: "What opponents can read on us", mode: "self", who: k});
 for (const [k, r] of Object.entries(MENU.rosters)) {
   INDEX_Q.push({text: r.team, label: r.team, hint: `New roster, ${fmt(r.first)}`, mode: "roster", who: k});
   for (const p of r.players) INDEX_Q.push({text: p, label: p, hint: `${r.team}, new roster ${fmt(r.first)}`, mode: "roster", who: k});
@@ -544,9 +767,10 @@ $("#maps").addEventListener("click", e => { const b = e.target.closest("button")
 $("#agents").addEventListener("change", e => { state.agents = e.target.checked; load(); });
 
 function fromSlug(s) {
-  for (const [k, t] of Object.entries(MENU.teams))
-    for (const [m, bySide] of Object.entries(t.maps)) for (const [side, v] of Object.entries(bySide))
-      if (v.slug === s) return {mode:"team", who:k, side, map:m, agents:true};
+  for (const [mode, src] of [["team", MENU.teams], ["self", MENU.self || {}]])
+    for (const [k, t] of Object.entries(src))
+      for (const [m, bySide] of Object.entries(t.maps)) for (const [side, v] of Object.entries(bySide))
+        if (v.slug === s) return {mode, who:k, side, map:m, agents:true};
   for (const [k, r] of Object.entries(MENU.rosters))
     for (const [m, bySide] of Object.entries(r.maps)) for (const [side, v] of Object.entries(bySide)) {
       if (v.agents_slug === s) return {mode:"roster", who:k, side, map:m, agents:true};
@@ -554,6 +778,56 @@ function fromSlug(s) {
     }
   return null;
 }
+// ---- Ask the report ----
+const askPanel = $("#ask"), askOut = $("#askout"), CODE_KEY = "carryover-code";
+function askLock() { $("#asklock").hidden = Boolean(localStorage.getItem(CODE_KEY)); }
+function askToggle(open) {
+  askPanel.hidden = !open; $("#askopen").setAttribute("aria-expanded", String(open));
+  if (open) { askLock(); (localStorage.getItem(CODE_KEY) ? $("#askq") : $("#askcode")).focus(); } else $("#askopen").focus();
+}
+$("#askopen").addEventListener("click", () => askToggle(askPanel.hidden));
+$("#askclose").addEventListener("click", () => askToggle(false));
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !askPanel.hidden) askToggle(false); });
+$("#asksave").addEventListener("click", () => {
+  const c = $("#askcode").value.trim(); if (c) { localStorage.setItem(CODE_KEY, c); askLock(); $("#askq").focus(); }
+});
+$("#askchips").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { $("#askq").value = b.textContent; ask(); } });
+$("#askq").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) ask(); });
+$("#askgo").addEventListener("click", ask);
+function showRow(tag) {  // a citation scrolls the report to that row and flashes it
+  const d = $("#report").contentDocument; if (!d) return;
+  let el = null;
+  if (/^\\d+$/.test(tag)) el = d.querySelector('.list .row[data-n="' + tag + '"]');
+  else if (/^A\\d+$/.test(tag)) el = d.querySelectorAll(".oprow.spot-row")[Number(tag.slice(1)) - 1];
+  else el = [...d.querySelectorAll("h2")].find(h => /Operator/.test(h.textContent));
+  if (!el) return;
+  const list = el.closest(".list");
+  if (list && list.scrollHeight > list.clientHeight + 1) list.scrollTo({top: el.offsetTop - 20, behavior: "smooth"});
+  const f = $("#report"), y = f.getBoundingClientRect().top + scrollY + (list ? list.getBoundingClientRect().top : el.getBoundingClientRect().top) - 90;
+  window.scrollTo({top: y, behavior: "smooth"});
+  el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 2400);
+}
+async function ask() {
+  const code = localStorage.getItem(CODE_KEY), q = $("#askq").value.trim(), s = slug();
+  askOut.hidden = false;
+  if (!code) { askLock(); askOut.innerHTML = '<p class="err">Enter the access code first.</p>'; return; }
+  if (!q || !s) return;
+  const go = $("#askgo"); go.disabled = true; go.textContent = "Reading the report…"; askOut.textContent = "";
+  try {
+    const r = await fetch("api/ask", {method: "POST", headers: {"content-type": "application/json"},
+                                      body: JSON.stringify({slug: s, question: q, code})});
+    const d = await r.json().catch(() => ({error: "No answer from the server."}));
+    if (r.status === 401) localStorage.removeItem(CODE_KEY);
+    if (!r.ok) { askOut.innerHTML = '<p class="err"></p>'; askOut.firstChild.textContent = d.error || "Something went wrong."; askLock(); return; }
+    const esc = String(d.answer).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+    askOut.innerHTML = esc.replace(/\\[([A-Za-z]*\\d+|Op)\\]/g, '<button type="button" class="cite" data-tag="$1">$1</button>')
+      + '<div class="meta">Answered by ' + (d.model === "Gemini" ? "Gemini" : "a model on OpenRouter")
+      + ' from this report only; numbers checked against it.</div>';
+  } catch (e) { askOut.innerHTML = '<p class="err">The assistant could not be reached.</p>'; }
+  finally { go.disabled = false; go.textContent = "Ask"; }
+}
+askOut.addEventListener("click", e => { const b = e.target.closest(".cite"); if (b) showRow(b.dataset.tag); });
+fetch("api/ask").then(r => r.ok ? r.json() : {}).then(d => { if (d.enabled) $("#askopen").hidden = false; }).catch(() => {});
 state = fromSlug(location.hash.slice(1)) || fromSlug(MENU.case) || {mode:"roster", who:null, side:"defense", map:null, agents:true};
 if (!state.who) state.who = options()[0][0];
 load(Boolean(location.hash.slice(1)));

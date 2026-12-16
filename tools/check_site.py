@@ -4,7 +4,9 @@ Fails when the bundle in cache/site/ contains
   - a file type other than the page, image and config types the site uses,
   - any data file type (zst, jsonl, parquet, csv, sqlite, duckdb),
   - a report that draws more shapes than its set-ups need (a sign that individual casts were drawn),
-  - tooltip data with fields other than the aggregate ones the report writes.
+  - tooltip data with fields other than the aggregate ones the report writes,
+  - a report's assistant file (r/<slug>.json) with anything but its title and plain text lines,
+  - code other than the assistant's one serverless function.
 
 Usage:  python tools/check_site.py [site folder]
 """
@@ -21,6 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from carryover import config  # noqa: E402
 
 ALLOWED = {".html", ".png", ".txt", ".json"}
+FUNCTIONS = {"api/ask.js"}  # the only code allowed besides the pages; it holds no data, keys come from the host
+FACT_KEYS = {"title", "lines"}
 TOOLTIP_KEYS = {"t", "l", "s", "w", "p"}
 MAX_SHAPES_PER_SPOT = 4   # halo, disc or ring, anchor; leader lines are <line>
 MAX_BYTES = 200_000       # a report holds a few dozen set-ups, never event lists
@@ -33,13 +37,21 @@ def problems(root: Path) -> list[str]:
         return [f"{root}: empty or missing"]
     for p in files:
         rel = p.relative_to(root).as_posix()
-        if p.suffix.lower() not in ALLOWED:
+        if p.suffix.lower() not in ALLOWED and rel not in FUNCTIONS:
             out.append(f"{rel}: file type not allowed in the site")
         if p.stat().st_size > MAX_BYTES and p.suffix != ".png":
             out.append(f"{rel}: {p.stat().st_size} bytes, larger than any report should be")
         if not rel.startswith("r/"):
             continue
         text = p.read_text(encoding="utf-8")
+        if p.suffix == ".json":
+            d = json.loads(text)
+            if not isinstance(d, dict) or set(d) != FACT_KEYS or not isinstance(d["lines"], list) \
+                    or not all(isinstance(x, str) for x in d["lines"]):
+                out.append(f"{rel}: assistant file must hold only a title and text lines")
+            elif any(re.search(r"\b(x|y|vx|vy)\s*[=:]\s*-?\d", x) for x in d["lines"]):
+                out.append(f"{rel}: assistant file holds coordinates")
+            continue
         spots = len(re.findall(r'<g class="spot ', text))
         circles = len(re.findall(r"<circle ", text))
         if circles > spots * MAX_SHAPES_PER_SPOT:

@@ -69,6 +69,47 @@ def team_names() -> dict[str, str]:
     return _names("team")
 
 
+_GAMES: pd.DataFrame | None = None
+
+
+def games_meta() -> pd.DataFrame:
+    """One row per VALORANT game, indexed by game_id: series, map number, date, patch and the two teams."""
+    global _GAMES
+    if _GAMES is None:
+        g = pd.read_csv(config.META_DIR / "games.csv", dtype=str)
+        g = g[g.title == "val"].drop_duplicates("game_id").set_index("game_id")
+        g["date"] = g.started_at.str[:10]
+        _GAMES = g[["series_id", "game_number", "date", "patch", "team1_id", "team1_name", "team2_id", "team2_name"]]
+    return _GAMES
+
+
+def _context(rounds: pd.DataFrame) -> pd.DataFrame:
+    """Per (game, player): the player's team, that team's five agents in the game, and the game's patch."""
+    gm = games_meta()
+    comp = (rounds.drop_duplicates(["game_id", "team_id", "player_id"]).groupby(["game_id", "team_id"]).agent
+            .agg(lambda a: "|".join(sorted(set(a)))).rename("comp").reset_index())
+    out = rounds[["game_id", "player_id", "team_id"]].drop_duplicates(["game_id", "player_id"]).merge(
+        comp, on=["game_id", "team_id"], how="left").rename(columns={"team_id": "own_team"})
+    out["patch"] = out.game_id.map(gm.patch).fillna("")
+    return out
+
+
+def _vod(r: pd.DataFrame, top: int = 4) -> list[dict]:
+    """The latest games in which a set-up was used, with the round numbers to look up in the footage."""
+    gm = games_meta()
+    out = []
+    for game_id, g in r.groupby("game_id"):
+        if game_id not in gm.index:
+            continue
+        m = gm.loc[game_id]
+        team = str(g.own_team.iloc[0]) if "own_team" in g else ""
+        vs = m.team2_name if str(m.team1_id) == team else m.team1_name
+        out.append({"date": m.date, "map_no": int(m.game_number), "vs": str(vs),
+                    "rounds": sorted(int(x) for x in g["round"].unique())})
+    out.sort(key=lambda v: (v["date"], v["map_no"]), reverse=True)
+    return out[:top]
+
+
 def series_dates() -> dict[str, str]:
     g = pd.read_csv(config.META_DIR / "games.csv", dtype=str)
     return g[g.title == "val"].groupby("series_id").started_at.min().str[:10].to_dict()
@@ -115,6 +156,9 @@ class Spot:
     series: int
     points: np.ndarray = field(repr=False)
     near: str = ""  # nearest callout and the next one, e.g. "C Site, toward C Cubby"
+    vod: list[dict] = field(default_factory=list)  # latest games with it: date, map number, opponent, round numbers
+    by_comp: dict[str, list[int]] = field(default_factory=dict)   # team composition -> [rounds with it, rounds with the agent]
+    by_patch: dict[str, list[int]] = field(default_factory=dict)  # game patch -> [rounds with it, rounds with the agent]
 
     @property
     def family(self) -> str:
@@ -156,6 +200,11 @@ def spots(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPOT_
     agent_rounds = rounds.groupby("agent")[["series_id", "game_id", "round"]].apply(
         lambda g: len(g.drop_duplicates())
     )
+    ctx = _context(rounds)
+    casts = casts.merge(ctx, on=["game_id", "player_id"], how="left")
+    ar = rounds.drop_duplicates(["series_id", "game_id", "round", "agent"]).merge(ctx, on=["game_id", "player_id"], how="left")
+    comp_den = ar.groupby(["agent", "comp"]).size().to_dict()    # rounds with the agent, per composition
+    patch_den = ar.groupby(["agent", "patch"]).size().to_dict()  # and per patch
     for (agent, ability), g in casts.groupby(["agent", "ability"]):
         if len(g) < min_rounds:
             continue
@@ -172,7 +221,9 @@ def spots(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPOT_
                 agent=agent, ability=ability, x=x, y=y, rounds=len(r), of_rounds=int(agent_rounds.get(agent, len(r))),
                 callout=maps.callout(map_name, x, y), near=maps.callout(map_name, x, y, toward=True),
                 players=[names.get(p, p) for p in top_players], bands=bands,
-                series=r.series_id.nunique(), points=c[["x", "y"]].to_numpy(),
+                series=r.series_id.nunique(), points=c[["x", "y"]].to_numpy(), vod=_vod(r),
+                by_comp={k: [int(v), int(comp_den.get((agent, k), v))] for k, v in r.groupby("comp").size().items() if k},
+                by_patch={k: [int(v), int(patch_den.get((agent, k), v))] for k, v in r.groupby("patch").size().items() if k},
             ))
     return sorted(out, key=lambda s: (-s.share, -s.rounds))
 
@@ -280,6 +331,7 @@ class OpAngle:
     y: float
     vx: float            # the victims' named location
     vy: float
+    bands: dict[str, float] = field(default_factory=dict)  # share of the kills in each time band (OP_BANDS)
 
 
 @dataclass
@@ -311,7 +363,8 @@ def operator_profile(pr: pd.DataFrame, map_name: str, side: str, league_pr: pd.D
         holders.append({"name": str(names.get(pid, pid)), "agents": ops.agent.value_counts().index[:2].tolist(),
                         "op_rounds": n_op, "rounds": len(g), "kills": len(mine),
                         "opening": int(mine["opening"].sum()) if "opening" in mine else 0,
-                        "t_med": float(mine.t.median()) if len(mine) and "t" in mine else float("nan")})
+                        "t_med": float(mine.t.median()) if len(mine) and "t" in mine else float("nan"),
+                        "bands": op_bands(mine.t) if len(mine) and "t" in mine else {}})
     holders.sort(key=lambda h: (-h["op_rounds"], -h["kills"]))
     out = []
     if len(kills) >= OP_MIN_KILLS:
@@ -334,6 +387,12 @@ def operator_profile(pr: pd.DataFrame, map_name: str, side: str, league_pr: pd.D
                      league_share=float((league["primary"] == "operator").mean()) if len(league) else 0.0,
                      rounds=len(pr.drop_duplicates(["series_id", "game_id", "round"])),
                      angles=operator_angles(kills, map_name, names), league_opening=_league_opening(map_name, side))
+
+
+def op_bands(t: pd.Series) -> dict[str, float]:
+    """Share of kills in each time band after the buy phase: 0-20 s, 20-40 s, 40 s+."""
+    t = pd.Series(t).dropna()
+    return {name: float(((t >= lo) & (t < hi)).mean()) for lo, hi, name in OP_BANDS} if len(t) else {}
 
 
 def _league_opening(map_name: str, side: str) -> float:
@@ -364,7 +423,7 @@ def operator_angles(kills: pd.DataFrame, map_name: str, names: dict[str, str], t
             frm=frm, to=to, kills=len(g), rounds=rounds,
             opening=int(g["opening"].sum()) if "opening" in g else 0, t_med=float(g.t.median()),
             players=[str(names.get(p, p)) for p in g.player_id.value_counts().index[:2]],
-            x=x, y=y, vx=vx, vy=vy,
+            x=x, y=y, vx=vx, vy=vy, bands=op_bands(g.t),
         ))
     out.sort(key=lambda a: (-a.kills, -a.opening))
     return out[:top]

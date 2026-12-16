@@ -98,6 +98,7 @@ class Report:
     side: str = "defender"
     op: utility.OpProfile | None = None
     op_note: str = ""
+    self_scout: bool = False  # the subject is the coach's own team: read as what opponents can see
 
 
 def _items(own: list[Spot], league: list[Spot]) -> list[Item]:
@@ -409,8 +410,24 @@ def _attrs(it: Item) -> str:
     """What the filters read: set-up number, agent, ability and (for their set-ups) the players."""
     s = it.spot
     players = "" if it.layer == "league" else "|".join(s.players)
+    extra = ("" if it.layer == "league" else
+             f' data-comp="{html.escape(json.dumps(s.by_comp, separators=(",", ":")))}"'
+             f' data-patch="{html.escape(json.dumps(s.by_patch, separators=(",", ":")))}"')
     return (f'data-n="{it.n}" data-agent="{s.agent}" data-ability="{s.ability}" data-layer="{it.layer}" '
-            f'data-fam="{FAMILIES.index(s.family)}" data-players="{html.escape(players)}"')
+            f'data-fam="{FAMILIES.index(s.family)}" data-players="{html.escape(players)}"{extra}')
+
+
+def _vod_text(v: dict) -> str:
+    return (f"{_fmt(v['date'])}, map {v['map_no']} vs {v['vs']}: round{'s' if len(v['rounds']) > 1 else ''} "
+            + ", ".join(str(x) for x in v["rounds"]))
+
+
+def _vod_html(s: Spot) -> str:
+    if not s.vod:
+        return ""
+    items = "".join(f"<li>{html.escape(_vod_text(v))}</li>" for v in s.vod)
+    return (f'<details class="vod noprint"><summary>Rounds to check on VOD</summary><ul>{items}</ul>'
+            f'<p class="sub">The latest {len(s.vod)} {"game" if len(s.vod) == 1 else "games"} with it; round numbers as in the match.</p></details>')
 
 
 def _rows(r: Report) -> str:
@@ -437,7 +454,8 @@ def _rows(r: Report) -> str:
         toward = s.near.split(", ")[-1]
         num = (f'<span class="num ringed">{it.n}</span>' if it.layer == "league"
                else f'<span class="num f{FAMILIES.index(s.family)}">{it.n}</span>')
-        counter = (f'<div class="counter"><b>Counter idea:</b> {html.escape(_counter(s, r.side))}</div>'
+        counter = (f'<div class="counter"><b>{"What an opponent may try" if r.self_scout else "Counter idea"}:</b> '
+                   f'{html.escape(_counter(s, r.side))}</div>'
                    if it.layer != "league" else "")
         out.append(
             f'<div class="row fam{FAMILIES.index(s.family)} layer-{it.layer}" {_attrs(it)}>'
@@ -445,7 +463,7 @@ def _rows(r: Report) -> str:
             f'<div class="sub"><span class="loc">{html.escape(s.callout)}</span>, {html.escape(toward)}{html.escape(who)}</div></div>'
             f'<div class="share">{_share_bar(s, it.layer)}</div>'
             f'<div class="when"><div>{html.escape(band)}</div><div class="sub">{frac:.0%} · {s.series} series</div></div>'
-            f"{counter}</div>"
+            f"{counter}{'' if it.layer == 'league' else _vod_html(s)}</div>"
         )
     return "".join(out)
 
@@ -482,16 +500,58 @@ def _filters(r: Report) -> str:
         for i, f in enumerate(FAMILIES) if any(it.spot.family == f for it in r.items)
     ) + ('<label class="toggle"><input type="checkbox" checked data-league="1">'
          '<span class="dot ring"></span>League reference</label>')
+    comps: dict[str, int] = {}
+    patches: dict[str, int] = {}
+    for sp in mine:
+        for k, (_, d) in sp.by_comp.items():
+            comps[k] = max(comps.get(k, 0), d)
+        for k, (_, d) in sp.by_patch.items():
+            patches[k] = max(patches.get(k, 0), d)
+    roster = r.kicker.startswith("New roster")  # players came from different teams: no shared composition
+    comp_sel = (select("comp", "Composition", [(k, ", ".join(a.title() for a in k.split("|"))) for k in
+                                                sorted(comps, key=lambda k: -comps[k])])
+                if len(comps) > 1 and not roster else "")
+    patch_sel = (select("patch", "Patch", [(k, k) for k in sorted(patches, key=lambda v: [int(x) for x in v.split(".") if x.isdigit()])])
+                 if len(patches) > 1 else "")
     return (f'<div class="filters" id="filters">'
             f'{select("player", "Player", [(p, p) for p in players])}'
             f'{select("agent", "Agent", [(a, a.title()) for a in agents])}'
-            f'{select("ability", "Ability", [(a, f"{l} ({g.title()})") for a, l, g in abilities])}'
+            f'{select("ability", "Ability", [(a, f"{l} ({g.title()})") for a, l, g in abilities])}{comp_sel}{patch_sel}'
             f'<div class="toggles">{types}</div>'
             f'<span class="fcount" id="fcount"></span><button type="button" class="reset" id="freset">Reset</button></div>')
 
 
 def _op_positions(r: Report) -> np.ndarray:
     return np.array([[float(c) for c in _uv(r.map_name, a.x, a.y)] for a in r.op.angles])
+
+
+def _bands_text(bands: dict[str, float]) -> str:
+    """'63% in 0-20 s · 25% in 20-40 s · 12% after 40 s' from a band dict; empty if there is none."""
+    if not bands:
+        return ""
+    words = {"0-20 s": "in 0-20 s", "20-40 s": "in 20-40 s", "40 s+": "after 40 s"}
+    return " \u00b7 ".join(f"{v:.0%} {words.get(k, k)}" for k, v in bands.items())
+
+
+def _bands_div(bands: dict[str, float]) -> str:
+    return f'<div class="sub bands">{_bands_text(bands)}</div>' if bands else ""
+
+
+def op_lead(op: utility.OpProfile | None) -> str:
+    """The Operator finding in one sentence, the way a coach would say it."""
+    if op is None or not op.holders:
+        return ""
+    hd = op.holders[0]
+    s = f"{hd['name']} holds the Operator in {hd['op_rounds']} of {hd['rounds']} rounds ({hd['op_rounds'] / hd['rounds']:.0%})"
+    b = hd.get("bands") or {}
+    if hd["kills"] >= utility.OP_MIN_KILLS and b:
+        s += (f"; {b.get('0-20 s', 0):.0%} of the kills come in the first 20 s of the round, "
+              f"{b.get('20-40 s', 0):.0%} between 20 and 40 s and {b.get('40 s+', 0):.0%} after 40 s")
+    mine = [a for a in op.angles if hd["name"] in a.players]
+    if mine:
+        a = mine[0]
+        s += f". Most repeated angle: {_angle_name(a)}, {a.kills} kills in {a.rounds} rounds"
+    return s + "."
 
 
 def _angle_name(a: utility.OpAngle) -> str:
@@ -527,7 +587,9 @@ def _operator(r: Report, href: str, box) -> str:
     if op is None:
         return ""
     word = utility.SIDES[r.side]
-    head = f'<h2>Operator on {word}</h2>' + (f'<p class="opnote">{html.escape(r.op_note)}</p>' if r.op_note else "")
+    lead = op_lead(op)
+    head = (f'<h2>Operator on {word}</h2>' + (f'<p class="oplead">{html.escape(lead)}</p>' if lead else "")
+            + (f'<p class="opnote">{html.escape(r.op_note)}</p>' if r.op_note else ""))
     if not op.holders:
         return (head + f'<p class="plain">No player held an Operator at the end of the buy phase in more than one of '
                 f'these {op.rounds} {word} rounds. League, same map and side: {op.league_share:.1%} of player-rounds.</p>')
@@ -537,8 +599,10 @@ def _operator(r: Report, href: str, box) -> str:
         n = hd["kills"]
         opening = hd.get("opening", 0)
         t_med = hd.get("t_med", float("nan"))
+        bands = _bands_text(hd.get("bands") or {}) if n >= utility.OP_MIN_KILLS else ""
         when = (f'<div>{n} {"kill" if n == 1 else "kills"} \u00b7 {opening} opening</div>'
-                f'<div class="sub">median {utility.clock(t_med)} into the round</div>' if n and t_med == t_med
+                f'<div class="sub">median {utility.clock(t_med)} into the round</div>'
+                + (f'<div class="sub bands">{bands}</div>' if bands else "") if n and t_med == t_med
                 else '<div>No kills</div><div class="sub">with the Operator</div>')
         return (f'<div class="oprow"><div class="what"><div class="ab">{html.escape(hd["name"])}</div>'
                 f'<div class="sub">{html.escape(", ".join(a.title() for a in hd["agents"]))}</div></div>'
@@ -551,7 +615,8 @@ def _operator(r: Report, href: str, box) -> str:
         f'<div class="oprow spot-row"><span class="opn">A{k}</span><div class="what"><div class="ab">{html.escape(_angle_name(a))}</div>'
         f'<div class="sub">{html.escape(" / ".join(a.players))}</div></div>'
         f'<div class="when"><div>{a.kills} kills \u00b7 {a.rounds} rounds</div><div class="sub">'
-        f'{a.opening} opening \u00b7 median {utility.clock(a.t_med)}</div></div></div>'
+        f'{a.opening} opening \u00b7 median {utility.clock(a.t_med)}</div>'
+        f'{_bands_div(a.bands)}</div></div>'
         for k, a in enumerate(op.angles, 1)) or (
         f'<p class="sub empty-f">No angle repeats often enough to list (at least {utility.OP_ANGLE_KILLS} kills from one '
         'place into another, in 2 or more rounds).</p>')
@@ -565,7 +630,7 @@ def _operator(r: Report, href: str, box) -> str:
     return f"""{head}
 <div class="grid solo">
   <section class="screen"><div class="cap"><b>{r.map_name.title()}, the angles its kills come from</b>
-    <span>Shooter's location to the victims'</span></div>
+    <span class="capr"><span>Shooter's location to the victims'</span><button class="fs noprint" type="button" hidden aria-label="Show the map and the list full screen">Full screen</button></span></div>
     <div class="mapwrap"><svg viewBox="{x0} {y0} {w} {h}" role="img" aria-label="Operator angles on {r.map_name.title()}">
       <image href="{href}" x="{x0}" y="{y0}" width="{w}" height="{h}"/>
       <g>{_site_letters(r.map_name)}</g><g>{_callout_labels(r.map_name, box, _op_positions(r))}</g><g>{_op_markers(r)}</g></svg></div></section>
@@ -641,6 +706,16 @@ h1 { font:600 clamp(32px,4.4vw,48px)/1.05 var(--head); letter-spacing:-.02em; ma
 .cap { display:flex; justify-content:space-between; gap:12px; padding:12px 16px 0; font-size:14px; color:#9aa3ac; }
 .cap b { color:#eef1f3; font-weight:600; }
 .mapwrap { padding:6px 10px 12px; }
+.capr { display:flex; align-items:center; gap:10px; }
+.row.flash, .oprow.flash { outline:3px solid var(--alarm, #e8251a); outline-offset:-3px; transition:outline-color .3s; }
+.fs { min-height:30px; padding:0 10px; border:1px solid #3a424a; border-radius:6px; background:transparent; color:#d9dee3;
+  font:500 13px var(--body); cursor:pointer; } .fs:hover { background:#252b31; } .fs:focus-visible { outline:2px solid #ff7b6f; }
+.grid:fullscreen { background:var(--bg); width:100vw; height:100vh; border:0; border-radius:0; align-items:stretch;
+  grid-template-columns:minmax(0,1.7fr) minmax(360px,1fr); overflow:auto; }
+.grid:fullscreen .screen { position:static; border-radius:0; display:flex; flex-direction:column; }
+.grid:fullscreen .mapwrap { flex:1; min-height:0; display:flex; }
+.grid:fullscreen .mapwrap svg { width:100%; height:100%; }
+.grid.solo:fullscreen { grid-template-columns:minmax(0,1.7fr) minmax(360px,1fr); }
 svg { width:100%; height:auto; display:block; }
 .co { font-size:2.5px; fill:#8b939c; text-anchor:middle; letter-spacing:.06px; font-weight:500; }
 .siteletter { font-size:13px; fill:#3e444c; text-anchor:middle; font-weight:800; }
@@ -694,6 +769,11 @@ svg { width:100%; height:auto; display:block; }
 .hide { display:none !important; }
 h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; margin:52px 0 14px; }
 .opnote { color:var(--ink-2); margin:-4px 0 16px; max-width:75ch; }
+.oplead { font:600 19px/1.4 var(--head); margin:-4px 0 12px; max-width:80ch; }
+.bands { white-space:nowrap; }
+.vod { grid-column:2 / -1; margin-top:6px; font-size:14px; } .vod summary { cursor:pointer; color:var(--ink-2); font-weight:500; min-height:28px; }
+.vod ul { margin:4px 0 2px; padding-left:18px; color:var(--ink-2); } .vod li { margin:2px 0; } .vod .sub { margin:2px 0 0; }
+.row.cfilter .frac b::after { content:" *"; color:var(--ink-3); }
 .oprow { display:grid; grid-template-columns:minmax(0,1.4fr) 120px minmax(0,1.1fr); gap:12px; align-items:center;
   padding:10px 18px; border-top:1px solid var(--steel-2); }
 .oprow.spot-row { grid-template-columns:30px minmax(0,1.2fr) minmax(0,1.6fr); }
@@ -790,6 +870,23 @@ THEME_JS = """
 JS = """
 const tips = JSON.parse(document.getElementById('tipdata').textContent);
 const tip = document.getElementById('tip'), svg = document.querySelector('svg');
+// Full screen: the map and its list together; the tooltip moves inside, since only that part is shown.
+if (document.fullscreenEnabled) document.querySelectorAll('.fs').forEach(b => {
+  b.hidden = false;
+  b.addEventListener('click', () => {
+    const g = b.closest('.grid');
+    if (document.fullscreenElement) document.exitFullscreen(); else g.requestFullscreen();
+  });
+});
+document.addEventListener('fullscreenchange', () => {
+  const g = document.fullscreenElement;
+  (g || document.body).appendChild(tip);
+  document.querySelectorAll('.fs').forEach(b => {
+    const on = g && g.contains(b);
+    b.textContent = on ? 'Exit full screen' : 'Full screen';
+    b.setAttribute('aria-label', on ? 'Exit full screen' : 'Show the map and the list full screen');
+  });
+});
 function hot(n, on) {
   document.querySelectorAll('[data-n="' + n + '"]').forEach(el => el.classList.toggle('hot', on));
   svg.classList.toggle('dim', on);
@@ -821,20 +918,35 @@ function applyFilters() {
   document.querySelectorAll('#filters .toggle').forEach(l => l.classList.toggle('off', !l.querySelector('input').checked));
   const base = el => !famOff.has(el.dataset.fam) && (!f.agent || el.dataset.agent === f.agent)
     && (!f.ability || el.dataset.ability === f.ability);
-  const shown = new Set(), withPlayer = new Set();
+  const shown = new Set(), withPlayer = new Set(), ctx = f.comp || f.patch;
   rows.filter(el => el.dataset.layer !== 'league').forEach(el => {
-    if (base(el) && (!f.player || el.dataset.players.split('|').includes(f.player))) {
+    // Composition and patch: keep the set-ups seen there, and show their share over those rounds only.
+    let ok = true, n = 0, d = 0;
+    if (ctx) {
+      const c = f.comp ? JSON.parse(el.dataset.comp || '{}')[f.comp] : null, p = f.patch ? JSON.parse(el.dataset.patch || '{}')[f.patch] : null;
+      if ((f.comp && !c) || (f.patch && !p)) ok = false;
+      else [n, d] = f.comp && f.patch ? [Math.min(c[0], p[0]), Math.min(c[1], p[1])] : (c || p);
+    }
+    const frac = el.querySelector('.frac'), bar = el.querySelector('.bar span');
+    if (frac && !frac.dataset.orig) { frac.dataset.orig = frac.innerHTML; bar.dataset.orig = bar.style.width; }
+    el.classList.toggle('cfilter', Boolean(ctx && ok));
+    if (frac) {
+      if (ctx && ok && d) { frac.innerHTML = '<b>' + Math.round(100 * n / d) + '%</b> <span>' + n + '/' + d + '</span>'; bar.style.width = Math.min(100, 100 * n / d) + '%'; }
+      else { frac.innerHTML = frac.dataset.orig; bar.style.width = bar.dataset.orig; }
+    }
+    if (ok && base(el) && (!f.player || el.dataset.players.split('|').includes(f.player))) {
       shown.add(el.dataset.n); withPlayer.add(el.dataset.agent);
     }
   });
   rows.filter(el => el.dataset.layer === 'league').forEach(el => {
-    if (leagueOn && base(el) && (!f.player || withPlayer.has(el.dataset.agent))) shown.add(el.dataset.n);
+    if (!ctx && leagueOn && base(el) && (!f.player || withPlayer.has(el.dataset.agent))) shown.add(el.dataset.n);
   });
   document.querySelectorAll('[data-n]').forEach(el => el.classList.toggle('hide', !shown.has(el.dataset.n)));
   document.querySelectorAll('.list .agent[data-agent]').forEach(h => h.classList.toggle('hide',
     !rows.some(el => el.dataset.agent === h.dataset.agent && shown.has(el.dataset.n))));
-  document.getElementById('fcount').textContent = shown.size === rows.length
-    ? rows.length + (rows.length === 1 ? ' set-up' : ' set-ups') : 'Showing ' + shown.size + ' of ' + rows.length + ' set-ups';
+  document.getElementById('fcount').textContent = (shown.size === rows.length
+    ? rows.length + (rows.length === 1 ? ' set-up' : ' set-ups') : 'Showing ' + shown.size + ' of ' + rows.length + ' set-ups')
+    + (ctx ? ' · * share over the rounds with this ' + (f.comp && f.patch ? 'composition and patch' : f.comp ? 'composition' : 'patch') : '');
   document.getElementById('fempty').classList.toggle('hide', shown.size > 0);
 }
 document.querySelectorAll('#filters select, #filters input').forEach(el => el.addEventListener('change', applyFilters));
@@ -846,6 +958,71 @@ document.getElementById('freset').addEventListener('click', () => {
 document.querySelectorAll('.print').forEach(b => b.addEventListener('click', () => window.print()));
 if (rows.length) applyFilters();
 """
+
+
+TAG_WORDS = {"own": "Their own (other teams rarely set it there)",
+             "standard": "Standard (theirs, and usual across the league)",
+             "league": "League reference only (usual elsewhere, not used by them)"}
+
+
+def facts(r: Report) -> dict:
+    """The report as plain lines, for the hosted assistant: the same aggregates the page shows, no positions.
+    Tags in brackets ([3], [A1], [Op]) are the ones a reader sees on the page."""
+    word = utility.SIDES[r.side]
+    lines = [f"{r.kicker}. {r.subtitle}", f"Headline: {r.lead} {r.lead_note}".strip()]
+    lines += [f"Figure: {label}: {value}" + (f" ({note})" if note else "") for value, label, note in r.kpis]
+    by_agent = {a["agent"]: a for a in r.agents}
+    for agent in dict.fromkeys(it.spot.agent for it in r.items):
+        a = by_agent.get(agent, {})
+        if a.get("rounds"):
+            thin = "; thin evidence (fewer than %d series)" % THIN_SERIES if a["series"] < THIN_SERIES else ""
+            lines.append(f"Agent {agent.title()}: played by {a.get('players', '') or 'unknown'}; {a['rounds']} {word} "
+                         f"rounds and {a['series']} series with this agent{thin}.")
+    for it in r.items:
+        s = it.spot
+        band, frac = s.timing
+        whose = (f"league: {s.rounds} of {s.of_rounds} {word} rounds with {s.agent.title()} ({s.share:.0%})"
+                 if it.layer == "league" else
+                 f"{s.rounds} of {s.of_rounds} {word} rounds with {s.agent.title()} ({s.share:.0%}), "
+                 f"by {' / '.join(s.players)}")
+        line = (f"[{it.n}] {s.label} ({s.agent.title()}), {TAG_WORDS[it.layer]}; at {s.near}; {whose}; "
+                f"set {band} ({frac:.0%} of casts); {s.series} series.")
+        if it.layer != "league":
+            line += (f" {'What an opponent may try' if r.self_scout else 'Counter idea'} (a suggestion, not a tested "
+                     f"play): {_counter(s, r.side)}")
+            if s.vod:
+                line += " Rounds to check on VOD: " + "; ".join(_vod_text(v) for v in s.vod) + "."
+            if len(s.by_patch) > 1:
+                line += " By patch: " + "; ".join(f"{k}: {a} of {b} rounds" for k, (a, b) in s.by_patch.items()) + "."
+            if len(s.by_comp) > 1 and not r.kicker.startswith("New roster"):
+                line += " By composition: " + "; ".join(
+                    f"{', '.join(x.title() for x in k.split('|'))}: {a} of {b} rounds" for k, (a, b) in s.by_comp.items()) + "."
+        lines.append(line)
+    op = r.op
+    if op is not None:
+        if op_lead(op):
+            lines.append(f"[Op] Operator headline: {op_lead(op)}")
+        lines.append(f"[Op] Operator on {word}: league, same map and side: {op.league_share:.1%} of player-rounds"
+                     + (f"; {op.league_opening:.0%} of league Operator kills open the round" if op.league_opening == op.league_opening else "")
+                     + "." + (f" {r.op_note}" if r.op_note else ""))
+        for hd in op.holders:
+            n, t_med = hd["kills"], hd.get("t_med", float("nan"))
+            kills = (f"{n} kills, {hd.get('opening', 0)} opening kills, median {utility.clock(t_med)} into the round"
+                     if n and t_med == t_med else "no kills with it")
+            bands = _bands_text(hd.get("bands") or {}) if n >= utility.OP_MIN_KILLS else ""
+            lines.append(f"[Op] {hd['name']} ({', '.join(a.title() for a in hd['agents'])}): Operator in {hd['op_rounds']} "
+                         f"of {hd['rounds']} rounds ({hd['op_rounds'] / hd['rounds']:.0%}); {kills}"
+                         + (f"; kills by time: {bands}" if bands else "") + ".")
+        for k, a in enumerate(op.angles, 1):
+            lines.append(f"[A{k}] Operator angle {_angle_name(a)}: {a.kills} kills in {a.rounds} rounds, {a.opening} "
+                         f"opening, median {utility.clock(a.t_med)}"
+                         + (f"; kills by time: {_bands_text(a.bands)}" if a.bands else "")
+                         + f"; by {' / '.join(a.players)}.")
+    if r.check:
+        lines += [f"{r.check['title']}: {v} {t}. {x}" for v, t, x in r.check["cards"]]
+    lines += [f"How far to trust it: {v} {t}. {x}" for v, t, x in r.trust]
+    lines += [f"Data behind this page: {e}" for e in r.evidence]
+    return {"title": r.title, "lines": lines}
 
 
 def render(r: Report, floor_href: str | None = None, embedded: bool = False, method_href: str | None = None) -> str:
@@ -886,7 +1063,7 @@ def render(r: Report, floor_href: str | None = None, embedded: bool = False, met
 <div class="finding"><p class="lead">{html.escape(r.lead)}</p><p class="note">{html.escape(r.lead_note)}</p></div>
 {_filters(r) if r.items else ""}
 <div class="grid{"" if r.items else " solo"}">
-  <section class="screen"><div class="cap"><b>{r.map_name.title()}, where the utility is set from</b><span>{word.title()} side</span></div>
+  <section class="screen"><div class="cap"><b>{r.map_name.title()}, where the utility is set from</b><span class="capr"><span>{word.title()} side</span><button class="fs noprint" type="button" hidden aria-label="Show the map and the list full screen">Full screen</button></span></div>
     <div class="mapwrap"><svg viewBox="{x0} {y0} {w} {h}" role="img" aria-label="Utility set-ups on {word} on {r.map_name.title()}">
       <image href="{href}" x="{x0}" y="{y0}" width="{w}" height="{h}"/>
       <g>{_site_letters(r.map_name)}</g><g>{_callout_labels(r.map_name, box, _marker_positions(r)[1] if r.items else None)}</g><g>{_markers(r)}</g></svg></div></section>
@@ -1021,7 +1198,7 @@ def _league_rounds(map_name: str, side: str, before: str | None) -> pd.DataFrame
 
 
 def team_report(team: str, map_name: str, before: str | None = None, after: str | None = None,
-                period: str = "from their matches on record", side: str = "defender") -> Report:
+                period: str = "from their matches on record", side: str = "defender", self_scout: bool = False) -> Report:
     teams = utility.team_names()
     team_id = _resolve(teams, team, "team")
     word = utility.SIDES[side]
@@ -1031,9 +1208,13 @@ def team_report(team: str, map_name: str, before: str | None = None, after: str 
     items = _items(own, league)
     name = teams[team_id]
     lead, note = _lead(name, map_name, items, side)
+    if self_scout and lead:
+        lead = "Opponents can expect " + lead[len("Expect "):] if lead.startswith("Expect ") else lead
+        note = ("Self-scouting: this is what an opponent's analyst reads from our matches. The higher the share, the "
+                "more predictable we are; the lines under each set-up are what an opponent may try. " + note).strip()
     n_own = sum(it.layer == "own" for it in items)
     return Report(
-        kicker="Opponent scouting", title=name,
+        kicker="Self-scouting" if self_scout else "Opponent scouting", title=name, self_scout=self_scout,
         subtitle=f"{map_name.title()}, {word} side. Placeable utility and Operator {period}, {_span(pr)}.",
         map_name=map_name, items=items, agents=_agents(pr, own), side=side,
         op=utility.operator_profile(pr, map_name, side, _league_rounds(map_name, side, before)),
