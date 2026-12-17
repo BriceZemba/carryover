@@ -28,6 +28,7 @@ FACT_KEYS = {"title", "lines"}
 TOOLTIP_KEYS = {"t", "l", "s", "w", "p"}
 MAX_SHAPES_PER_SPOT = 4   # halo, disc or ring, anchor; leader lines are <line>
 MAX_BYTES = 200_000       # a report holds a few dozen set-ups, never event lists
+INDEX_MAX_BYTES = 400_000  # the coach page carries the menu of every report: names, slugs and counts
 
 
 def problems(root: Path) -> list[str]:
@@ -39,7 +40,8 @@ def problems(root: Path) -> list[str]:
         rel = p.relative_to(root).as_posix()
         if p.suffix.lower() not in ALLOWED and rel not in FUNCTIONS:
             out.append(f"{rel}: file type not allowed in the site")
-        if p.stat().st_size > MAX_BYTES and p.suffix != ".png":
+        limit = INDEX_MAX_BYTES if rel == "index.html" else MAX_BYTES
+        if p.stat().st_size > limit and p.suffix != ".png":
             out.append(f"{rel}: {p.stat().st_size} bytes, larger than any report should be")
         if not rel.startswith("r/"):
             continue
