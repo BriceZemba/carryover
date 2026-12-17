@@ -2,7 +2,7 @@
 
 Raw material for the "Best AI-Powered Workflow Story" bonus. One row per task handed to an AI agent. Write it the same day; numbers only if measured.
 
-Tools: PyCharm (All Products Pack) for editing, running, tests and git; JetBrains Air with Junie (JetBrains AI Ultimate, 35 credits a month; the five Junie tasks below left the display at 35/35) for scoped tasks; Claude Code (desktop app) for most of the build. Each row says which one did the work.
+Tools: PyCharm (All Products Pack) for editing, running, tests and git; JetBrains Air with Junie (JetBrains AI Ultimate, 35 credits a month; the Junie tasks below left the display at 35/35) for scoped tasks; Claude Code (desktop app) for most of the build. Each row says which one did the work.
 
 | Date | Tool (Air + Junie / Air + Claude Code / PyCharm feature) | Task given | What it produced | Kept / changed / rejected, and why | Time spent (measured) | Bug or issue caught |
 |---|---|---|---|---|---|---|
@@ -50,4 +50,4 @@ Tools: PyCharm (All Products Pack) for editing, running, tests and git; JetBrain
 - [ ] Air agent widget with Junie and Claude Code both available
 - [ ] A Junie session diff reviewed in the IDE before accepting
 - [ ] The compliance check catching a data file
-- [x] PyCharm run configurations (Build cache, Tests, Check no data), shared in `.idea/runConfigurations/`; harness configuration to add
+- [x] PyCharm run configurations (Build cache, Tests, Check no data), shared in `.idea/runConfigurations/`

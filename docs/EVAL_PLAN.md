@@ -66,7 +66,7 @@ A spot counts as predicted when a report shows the same ability within 6 m. Repo
 
 - **Thin evidence** (scouting report): agents with fewer than 3 series of history are flagged; every set-up shows its round count and series count.
 - **Measured trust** (scouting report): the share of set-up scouting value kept after a team change (measured on defense, so shown on defense pages only) and the backtest figures of the page's side, printed with their counts.
-- **Counter ideas** (scouting report): one per "their own" set-up, rule-based from its utility family, side, share and timing, followed by those numbers and labelled a suggestion.
+- **Counter ideas** (scouting report): one per opponent set-up, written per ability and side (32 texts), followed by that set-up's numbers and labelled a suggestion.
 - **Operator** (scouting report): holders need at least 2 rounds with an Operator; kill positions need 3 kills in 2 or more rounds within 4 m; in roster mode the section says that the held-out evaluation found Operator use set mostly by role and map.
 - **Player card** (`python -m carryover.report --player NAME`): each habit before and after a move with its trust label; role-specific habits are marked *not comparable* when the main role changed, and habits the league explains as well as the player's own history are labelled *not a personal habit*.
 

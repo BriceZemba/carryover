@@ -294,8 +294,8 @@ has just changed players, how far each habit can be trusted. Nothing to install:
   <li><a href="./#team-53005-split">2. The Operator: Team Liquid Visa, Split, defense</a>Scroll to <b>Operator on
   defense</b>: the sentence under the title says who holds it and when the kills come (first 20 s, 20 to 40 s, after
   40 s); below are opening kills and the angles drawn as arrows between named locations.</li>
-  <li><a href="./#roster-3429-2026-07-13-lotus-agents">3. A new roster: Cloud9 GC, Lotus, before its first match</a>Built
-  only from the players' matches on their previous teams before 13 July 2026. Scroll to <b>Checked against what Cloud9 GC
+  <li><a href="./#roster-3429-2026-07-13-lotus-agents">3. A new roster: Cloud9 GC, Lotus</a>Built
+  only from the players' matches on their previous teams before 13 July 2026, with the agents of the roster's first match. Scroll to <b>Checked against what Cloud9 GC
   then did</b> and <b>How far to trust it</b>.</li>
   <li><a href="./#self-3429-haven">4. Scout Cloud9 itself: Cloud9 GC, Haven, defense</a>The same report on our own
   matches, read as an opponent's analyst would. The higher a share, the more predictable we are; each set-up lists what an
@@ -345,7 +345,8 @@ has just changed players, how far each habit can be trusted. Nothing to install:
 <table>
   <tr><th>Criterion</th><th>Where to look</th></tr>
   <tr><td>Technological implementation</td><td>The code repository: a pipeline from the official GRID feeds to 1,261 reports,
-  113 tests (111 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog.</td></tr>
+  113 tests (111 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog, which says what each tool did (Claude Code wrote most
+  of the code before 16 December; Junie the tests and, since then, the code changes).</td></tr>
   <tr><td>Design</td><td>This site: one flow from the opponent to a printable brief, filters, full-screen map, light and dark
   themes, phone layout.</td></tr>
   <tr><td>Potential impact</td><td>Most 2027 rosters changed players: of the eight VCT Americas partner teams, only one kept
