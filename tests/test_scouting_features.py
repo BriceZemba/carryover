@@ -325,3 +325,60 @@ def test_self_team_slugs_match_the_assistant_slug_pattern():
                   for team_id in site.SELF_TEAMS for suffix in ("", "-attack")]
     assert all(slug.startswith("self-") for slug in self_slugs)
     assert all(slug_pattern.fullmatch(slug) for slug in self_slugs)
+
+
+def test_operator_bands_are_unbroken_html_parts_without_changing_text(monkeypatch):
+    _patch_render(monkeypatch)
+    bands = {"0-20 s": 0.5, "20-40 s": 0.25, "40 s+": 0.25}
+    angle = utility.OpAngle(
+        frm="A Sewer", to="A Lobby", kills=4, rounds=2, opening=1, t_med=8,
+        players=["Holder"], x=10, y=20, vx=80, vy=20, bands=bands,
+    )
+    report = _report()
+    report.op = utility.OpProfile(
+        holders=[{"name": "Holder", "agents": ["jett"], "op_rounds": 4, "rounds": 8, "kills": 4,
+                  "opening": 1, "t_med": 8, "bands": bands}],
+        spots=[], league_share=0.2, rounds=20, angles=[angle],
+    )
+
+    page = scout.render(report)
+
+    assert scout._bands_text(bands) == "50% in 0-20 s · 25% in 20-40 s · 25% after 40 s"
+    expected = ('<span class="bandpart">50% in 0-20 s</span> · '
+                '<span class="bandpart">25% in 20-40 s</span> · '
+                '<span class="bandpart">25% after 40 s</span>')
+    assert page.count(expected) == 2
+    assert ".bandpart { white-space:nowrap; }" in page
+
+
+def test_report_print_control_is_hidden_only_inside_the_coach_frame(monkeypatch):
+    _patch_render(monkeypatch)
+
+    standalone = scout.render(_report())
+    embedded = scout.render(_report(), embedded=True)
+
+    assert '<button type="button" class="print"' in standalone
+    assert 'if (window.self !== window.top) document.querySelectorAll(\'.print\').forEach(b => b.hidden = true);' in standalone
+    assert '<body class="embedded">' in embedded
+
+
+def test_coach_layout_has_persisted_howto_sticky_actions_and_phone_rules():
+    page = site.index_page({})
+
+    assert '<h1>Your opponent changed players? See where they will set up, and who holds the Operator.</h1>' in page
+    assert ("Pick an opponent, a side and a map: for a new roster the report is read from each player's previous teams, "
+            "with the league's usual set-ups beside it and how far to trust them.") in page
+    assert '<details class="howto" open>' in page
+    assert '<summary>How it works, in three steps</summary>' in page
+    assert 'const HOWTO_KEY = "carryover-howto"' in page
+    assert 'if (localStorage.getItem(HOWTO_KEY) === "closed") howto.open = false;' in page
+    assert 'if (write) closeHowto();' in page
+    assert 'class="reportbar"' in page and 'id="reportlabel"' in page
+    assert 'id="copy">Copy link</button>' in page
+    assert 'id="reportprint">Print or save PDF</button>' in page
+    assert 'id="askbar"' in page and 'id="askopen"' in page
+    assert ".reportbar { position:sticky; top:0;" in site.INDEX
+    assert "frame.contentWindow.print()" in page
+    assert "getBoundingClientRect().height" in page
+    assert "body.has-assistant { padding-bottom:84px; }" in site.INDEX
+    assert ':root[data-theme="light"]' in page and ':root[data-theme="dark"]' in page

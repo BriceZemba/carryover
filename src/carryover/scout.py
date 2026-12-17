@@ -534,7 +534,11 @@ def _bands_text(bands: dict[str, float]) -> str:
 
 
 def _bands_div(bands: dict[str, float]) -> str:
-    return f'<div class="sub bands">{_bands_text(bands)}</div>' if bands else ""
+    if not bands:
+        return ""
+    words = {"0-20 s": "in 0-20 s", "20-40 s": "in 20-40 s", "40 s+": "after 40 s"}
+    parts = (f'<span class="bandpart">{v:.0%} {words.get(k, k)}</span>' for k, v in bands.items())
+    return f'<div class="sub bands">{" · ".join(parts)}</div>'
 
 
 def op_lead(op: utility.OpProfile | None) -> str:
@@ -599,10 +603,10 @@ def _operator(r: Report, href: str, box) -> str:
         n = hd["kills"]
         opening = hd.get("opening", 0)
         t_med = hd.get("t_med", float("nan"))
-        bands = _bands_text(hd.get("bands") or {}) if n >= utility.OP_MIN_KILLS else ""
+        bands = _bands_div(hd.get("bands") or {}) if n >= utility.OP_MIN_KILLS else ""
         when = (f'<div>{n} {"kill" if n == 1 else "kills"} \u00b7 {opening} opening</div>'
                 f'<div class="sub">median {utility.clock(t_med)} into the round</div>'
-                + (f'<div class="sub bands">{bands}</div>' if bands else "") if n and t_med == t_med
+                + bands if n and t_med == t_med
                 else '<div>No kills</div><div class="sub">with the Operator</div>')
         return (f'<div class="oprow"><div class="what"><div class="ab">{html.escape(hd["name"])}</div>'
                 f'<div class="sub">{html.escape(", ".join(a.title() for a in hd["agents"]))}</div></div>'
@@ -709,7 +713,7 @@ h1 { font:600 clamp(32px,4.4vw,48px)/1.05 var(--head); letter-spacing:-.02em; ma
 .capr { display:flex; align-items:center; gap:10px; }
 .row.flash, .oprow.flash { outline:3px solid var(--alarm, #e8251a); outline-offset:-3px; transition:outline-color .3s; }
 .fs { min-height:30px; padding:0 10px; border:1px solid #3a424a; border-radius:6px; background:transparent; color:#d9dee3;
-  font:500 13px var(--body); cursor:pointer; } .fs:hover { background:#252b31; } .fs:focus-visible { outline:2px solid #ff7b6f; }
+  font:500 13px var(--body); cursor:pointer; white-space:nowrap; } .fs:hover { background:#252b31; } .fs:focus-visible { outline:2px solid #ff7b6f; }
 .grid:fullscreen { background:var(--bg); width:100vw; height:100vh; border:0; border-radius:0; align-items:stretch;
   grid-template-columns:minmax(0,1.7fr) minmax(360px,1fr); overflow:auto; }
 .grid:fullscreen .screen { position:static; border-radius:0; display:flex; flex-direction:column; }
@@ -770,7 +774,7 @@ svg { width:100%; height:auto; display:block; }
 h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; margin:52px 0 14px; }
 .opnote { color:var(--ink-2); margin:-4px 0 16px; max-width:75ch; }
 .oplead { font:600 19px/1.4 var(--head); margin:-4px 0 12px; max-width:80ch; }
-.bands { overflow-wrap:anywhere; }
+.bands { overflow-wrap:anywhere; } .bandpart { white-space:nowrap; }
 .vod { grid-column:2 / -1; margin-top:6px; font-size:14px; } .vod summary { cursor:pointer; color:var(--ink-2); font-weight:500; min-height:28px; }
 .vod ul { margin:4px 0 2px; padding-left:18px; color:var(--ink-2); } .vod li { margin:2px 0; } .vod .sub { margin:2px 0 0; }
 .row.cfilter .frac b::after { content:" *"; color:var(--ink-3); }
@@ -956,6 +960,7 @@ document.getElementById('freset').addEventListener('click', () => {
   applyFilters();
 });
 document.querySelectorAll('.print').forEach(b => b.addEventListener('click', () => window.print()));
+if (window.self !== window.top) document.querySelectorAll('.print').forEach(b => b.hidden = true);
 if (rows.length) applyFilters();
 """
 

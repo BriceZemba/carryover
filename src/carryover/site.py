@@ -241,34 +241,9 @@ def build(limit: int | None = None, resume: bool = False, workers: int = 1, fres
 
 def index_page(menu: dict) -> str:
     built = date.today().strftime("%d %b %Y").lstrip("0")
-    page = (INDEX.replace("__MENU__", json.dumps(menu, separators=(",", ":"))).replace("__BUILT__", html.escape(built))
+    return (INDEX.replace("__MENU__", json.dumps(menu, separators=(",", ":"))).replace("__BUILT__", html.escape(built))
             .replace("__FONTS__", scout.FONTS).replace("__THEMEHEAD__", scout.THEME_HEAD)
             .replace("__THEMETOGGLE__", scout.THEME_TOGGLE).replace("__THEMEJS__", scout.THEME_JS))
-    page = re.sub(r"(?m)^[ \t]+|[ \t]+$", "", page)
-    parts = re.split(r"(<(?:script|style)\b[^>]*>.*?</(?:script|style)>)", page, flags=re.I | re.S)
-    for i in range(0, len(parts), 2):
-        parts[i] = re.sub(r"\s+", " ", parts[i]).strip()
-    for i in range(1, len(parts), 2):
-        parts[i] = re.sub(r"(?m)^[ \t]*//[^\n]*\n?", "", parts[i])
-        parts[i] = re.sub(r"(?m)^\n", "", parts[i])
-        style = re.fullmatch(r"(?is)(<style\b[^>]*>)(.*?)(</style>)", parts[i])
-        if style:
-            css, out, quote, escaped, pending = style.group(2), [], None, False, False
-            for ch in css:
-                if quote:
-                    out.append(ch)
-                    if escaped: escaped = False
-                    elif ch == "\\": escaped = True
-                    elif ch == quote: quote = None
-                elif ch in "\"'":
-                    if pending and out and out[-1] not in "{:;,": out.append(" ")
-                    pending = False; quote = ch; out.append(ch)
-                elif ch.isspace(): pending = True
-                else:
-                    if pending and out and out[-1] not in "{:;,>(" and ch not in "{}:;,>)": out.append(" ")
-                    pending = False; out.append(ch)
-            parts[i] = style.group(1) + "".join(out).strip() + style.group(3)
-    return "".join(parts)
 
 
 
@@ -496,9 +471,12 @@ button, select, input { font:inherit; color:inherit; }
 .wrap { max-width:1240px; margin:0 auto; padding-left:max(5vw,16px); padding-right:max(5vw,16px); }
 .intro { padding-top:clamp(28px,4vw,52px); }
 h1 { font:600 clamp(32px,4.6vw,52px)/1.05 var(--head); letter-spacing:-.025em; margin:0; max-width:18em; }
+.intro h1 { font-size:clamp(32px,3.1vw,42px); max-width:26em; }
 .lede { color:var(--ink-2); font-size:17px; margin:14px 0 26px; max-width:68ch; }
+.howto { margin:0 0 22px; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+.howto summary { padding:10px 0; color:var(--ink-2); font-weight:600; cursor:pointer; }
 .steps { list-style:none; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; margin:0 0 22px; padding:0;
-  border-top:1px solid var(--line); border-bottom:1px solid var(--line); counter-reset:step; }
+  counter-reset:step; }
 .steps li { padding:14px 20px 14px 0; counter-increment:step; display:grid; grid-template-columns:30px minmax(0,1fr); gap:0 10px; }
 .steps li + li { padding-left:20px; border-left:1px solid var(--line); }
 .steps li::before { content:counter(step); width:26px; height:26px; border-radius:50%; background:var(--ink); color:var(--bg);
@@ -526,7 +504,6 @@ select { width:100%; min-height:48px; font-size:16px; color:var(--ink); backgrou
 .maps button .own { color:var(--own); font-weight:600; margin-left:6px; font-size:13px; }
 .maps button[aria-pressed="true"] .own { color:inherit; }
 .group > span .key { color:var(--ink-3); font-weight:400; } .group > span .key b { color:var(--own); font-weight:600; }
-.actions { display:flex; gap:10px; align-items:flex-start; }
 .copy { min-height:44px; padding:0 14px; border:1px solid var(--line); border-radius:6px; background:var(--bg); cursor:pointer;
   font-weight:500; white-space:nowrap; }
 .maps button[aria-pressed="true"] { background:var(--ink); color:var(--bg); border-color:var(--ink); }
@@ -545,12 +522,19 @@ select { width:100%; min-height:48px; font-size:16px; color:var(--ink); backgrou
 .switch input:focus-visible + span { outline:2px solid var(--ink); outline-offset:2px; }
 .agents .t { font-weight:600; } .agents .d { color:var(--ink-2); font-size:15px; }
 iframe { display:block; width:100%; border:0; min-height:900px; background:var(--bg); }
+.reportbar { position:sticky; top:0; z-index:10; background:var(--bg); border-bottom:1px solid var(--line); }
+.reportbar-inner { display:flex; align-items:center; justify-content:space-between; gap:16px; max-width:1240px; margin:0 auto;
+  padding:8px max(5vw,16px); }
+.report-label { margin:0; color:var(--ink-2); font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.report-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; flex:none; }
+.report-actions .copy { min-height:44px; }
 footer { background:var(--steel); margin-top:24px; }
 footer .wrap { padding-top:28px; padding-bottom:40px; color:var(--ink-2); font-size:15px; }
 footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
 .askbtn[hidden] { display:none; }
 .askbtn { position:fixed; right:20px; bottom:20px; z-index:20; min-height:48px; padding:0 18px; border:0; border-radius:24px;
   background:var(--ink); color:var(--bg); font-weight:600; box-shadow:0 6px 20px rgb(0 0 0 / .25); cursor:pointer; }
+@media (min-width:701px) { .askbtn { display:none; } }
 .askbtn:focus-visible, .ask button:focus-visible, .ask textarea:focus-visible, .ask input:focus-visible { outline:2px solid var(--alarm); outline-offset:2px; }
 .ask { position:fixed; top:0; right:0; bottom:0; z-index:30; width:min(420px,100vw); background:var(--bg); color:var(--ink);
   border-left:1px solid var(--line); box-shadow:-8px 0 28px rgb(0 0 0 / .18); display:flex; flex-direction:column; }
@@ -627,8 +611,13 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
   background:var(--line); }
 .askgrip:hover::after, .askgrip.on::after { background:var(--alarm); }
 @media (max-width:700px) { .askgrip, .ask .sz { display:none; } }
-.actions { flex-wrap:wrap; justify-content:flex-end; }
 .copy[hidden] { display:none; }
+@media (max-width:700px) {
+  body.has-assistant { padding-bottom:84px; }
+  .reportbar-inner { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; padding-top:6px; padding-bottom:6px; }
+  .report-actions { width:100%; gap:6px; }
+  .report-actions .copy { flex:1 1 auto; min-width:0; padding:0 8px; font-size:14px; }
+}
 @media print {
   body.docprint > *:not(#ask) { display:none !important; }
   body.docprint #ask { position:static; display:block; width:auto; height:auto; border:0; box-shadow:none; color:#000; background:#fff; }
@@ -649,9 +638,10 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
   <kbd aria-hidden="true">/</kbd><ul class="results" id="results" role="listbox" hidden></ul></div>
 <div class="tools">__THEMETOGGLE__<a href="judges.html">For judges</a><a href="method.html">How the numbers are made</a></div></header>
 <section class="wrap intro">
-  <h1>Where will they set up, and who holds the Operator?</h1>
-  <p class="lede">Pick an opponent, a side and a map. For a team that changed players, the report is built from each
-  player's history on their previous teams, with the league's standard set-ups as reference and the measured trust beside it.</p>
+  <h1>Your opponent changed players? See where they will set up, and who holds the Operator.</h1>
+  <p class="lede">Pick an opponent, a side and a map: for a new roster the report is read from each player's previous teams, with the league's usual set-ups beside it and how far to trust them.</p>
+  <details class="howto" open>
+  <summary>How it works, in three steps</summary>
   <ol class="steps" aria-label="How it works">
     <li><b>Choose the opponent</b><span>A new roster is read from each player's past teams; an established team from its own
       matches. Search by team or player at the top.</span></li>
@@ -660,6 +650,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
     <li><b>Prepare the answer</b><span>Each set-up has a counter idea; the Operator part shows who holds it, the angles and
       the timing. Print the brief for the team.</span></li>
   </ol>
+  </details>
   <div class="picker">
     <div class="group"><span id="model">Report on</span>
       <div class="seg" id="mode" role="group" aria-labelledby="model">
@@ -681,11 +672,19 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
       <label class="switch"><input type="checkbox" id="agents" aria-labelledby="agentst"><span></span></label>
       <div><div class="t" id="agentst"></div><div class="d" id="agentsd"></div></div>
     </div>
-    <div class="actions"><button type="button" class="copy" id="copy">Copy link to this report</button>
-    </div>
   </div>
 </section>
-<div class="wrap"><iframe id="report" title="Scouting report" allow="fullscreen" allowfullscreen></iframe></div>
+<div class="reportarea">
+  <div class="reportbar"><div class="reportbar-inner">
+    <p class="report-label" id="reportlabel"></p>
+    <div class="report-actions">
+      <button type="button" class="copy" id="copy">Copy link</button>
+      <button type="button" class="copy" id="reportprint">Print or save PDF</button>
+      <button type="button" class="copy" id="askbar" aria-controls="ask" aria-expanded="false" hidden>AI assistant</button>
+    </div>
+  </div></div>
+  <div class="wrap"><iframe id="report" title="Scouting report" allow="fullscreen" allowfullscreen></iframe></div>
+</div>
 <button class="askbtn" id="askopen" type="button" aria-controls="ask" aria-expanded="false" hidden>AI assistant</button>
 <aside class="ask" id="ask" hidden aria-label="AI assistant">
   <div class="askgrip" id="askgrip" role="separator" aria-orientation="vertical" aria-label="Drag to resize the panel"
@@ -778,6 +777,15 @@ const $ = s => document.querySelector(s);
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const fmt = d => { const [y, m, day] = d.slice(0, 10).split("-"); return `${+day} ${MONTHS[+m - 1]} ${y}`; };
 const title = s => s.charAt(0).toUpperCase() + s.slice(1);
+const HOWTO_KEY = "carryover-howto", howto = $(".howto");
+if (localStorage.getItem(HOWTO_KEY) === "closed") howto.open = false;
+howto.addEventListener("toggle", () => {
+  if (!howto.open) localStorage.setItem(HOWTO_KEY, "closed");
+});
+function closeHowto() {
+  localStorage.setItem(HOWTO_KEY, "closed");
+  howto.open = false;
+}
 let state = {mode:"roster", who:null, side:"defense", map:null, agents:true};
 
 const teamLike = () => state.mode === "team" || state.mode === "self";
@@ -833,6 +841,7 @@ function renderPickers() {
 }
 function load(write = true) {
   renderPickers();
+  if (write) closeHowto();
   const s = slug(); if (!s) return;
   if (typeof resetDocuments === "function") resetDocuments(s);
   const f = $("#report");
@@ -840,6 +849,7 @@ function load(write = true) {
   // The address changes only once the coach picks something (or arrived on a link to a report).
   if (write) history.replaceState(null, "", "#" + s);
   const on = document.getElementById("askon"); if (on) on.textContent = "On: " + reportLabel();
+  const label = document.getElementById("reportlabel"); if (label) label.textContent = reportLabel();
 }
 $("#report").addEventListener("load", e => {
   const frame = e.currentTarget, d = frame.contentDocument; if (!d) return;
@@ -851,7 +861,11 @@ $("#copy").addEventListener("click", async e => {
   const b = e.currentTarget, url = location.origin + location.pathname + "#" + slug();
   try { await navigator.clipboard.writeText(url); b.textContent = "Link copied"; }
   catch (err) { window.prompt("Copy this link:", url); }
-  setTimeout(() => { b.textContent = "Copy link to this report"; }, 2000);
+  setTimeout(() => { b.textContent = "Copy link"; }, 2000);
+});
+$("#reportprint").addEventListener("click", () => {
+  const frame = $("#report");
+  if (frame.contentWindow) frame.contentWindow.print();
 });
 
 // Search: teams by name, players by in-game name, in both modes.
@@ -1009,13 +1023,16 @@ function reportLabel() {
   return who + " · " + title(state.map || "") + " · " + state.side;
 }
 function askToggle(open) {
-  askPanel.hidden = !open; $("#askopen").setAttribute("aria-expanded", String(open));
+  askPanel.hidden = !open;
+  $("#askopen").setAttribute("aria-expanded", String(open));
+  $("#askbar").setAttribute("aria-expanded", String(open));
   if (open) {
     selectAiTab(sessionStorage.getItem(AI_TAB_KEY) || activeAiTab);
     askLock(); drawChat(); (localStorage.getItem(CODE_KEY) ? (activeAiTab === "ask" ? askQ : $("#tab-" + activeAiTab)) : $("#askcode")).focus();
-  } else $("#askopen").focus();
+  } else (innerWidth <= 700 ? $("#askopen") : $("#askbar")).focus();
 }
 $("#askopen").addEventListener("click", () => askToggle(askPanel.hidden));
+$("#askbar").addEventListener("click", () => askToggle(askPanel.hidden));
 // Panel width: drag the left edge, use the - and + buttons, or the arrow keys on the edge; kept for the next visit.
 const WIDTH_KEY = "carryover-askw";
 function askWidth(w, keep = true) {
@@ -1135,7 +1152,8 @@ function showRow(tag) {  // a citation scrolls the report to that row and flashe
   if (!el) return;
   const list = el.closest(".list");
   if (list && list.scrollHeight > list.clientHeight + 1) list.scrollTo({top: el.offsetTop - 20, behavior: "smooth"});
-  const f = $("#report"), y = f.getBoundingClientRect().top + scrollY + (list ? list.getBoundingClientRect().top : el.getBoundingClientRect().top) - 90;
+  const f = $("#report"), bar = $(".reportbar").getBoundingClientRect().height;
+  const y = f.getBoundingClientRect().top + scrollY + (list ? list.getBoundingClientRect().top : el.getBoundingClientRect().top) - bar - 12;
   window.scrollTo({top: y, behavior: "smooth"});
   el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 2400);
 }
@@ -1334,7 +1352,10 @@ window.addEventListener("afterprint", () => {
   document.body.classList.remove("docprint"); document.querySelectorAll(".docpanel").forEach(panel => panel.removeAttribute("data-print"));
 });
 fetch("api/ask").then(r => r.ok ? r.json() : {}).then(d => {
-  if (d.enabled) $("#askopen").hidden = false;
+  if (d.enabled) {
+    $("#askopen").hidden = false; $("#askbar").hidden = false;
+    document.body.classList.add("has-assistant");
+  }
 }).catch(() => {});
 state = fromSlug(location.hash.slice(1)) || fromSlug(MENU.case) || {mode:"roster", who:null, side:"defense", map:null, agents:true};
 if (!state.who) state.who = options()[0][0];

@@ -49,5 +49,5 @@ test("document controls keep the report API payload and only print the chosen pa
   assert.match(site, /body\.docprint #ask > :not\(\.docpanel\[data-print="true"\]\)/);
   assert.match(site, /body\.docprint #ask \.docpanel\[data-print="true"\] \.noprint/);
   assert.match(site, /if \(innerWidth <= 700\) askToggle\(false\); showRow\(cite\.dataset\.tag\)/);
-  assert.match(site, /if \(d\.enabled\) \$\("#askopen"\)\.hidden = false/);
+  assert.match(site, /if \(d\.enabled\) \{\s*\$\("#askopen"\)\.hidden = false; \$\("#askbar"\)\.hidden = false;/);
 });
