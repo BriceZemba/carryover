@@ -241,9 +241,34 @@ def build(limit: int | None = None, resume: bool = False, workers: int = 1, fres
 
 def index_page(menu: dict) -> str:
     built = date.today().strftime("%d %b %Y").lstrip("0")
-    return (INDEX.replace("__MENU__", json.dumps(menu, separators=(",", ":"))).replace("__BUILT__", html.escape(built))
+    page = (INDEX.replace("__MENU__", json.dumps(menu, separators=(",", ":"))).replace("__BUILT__", html.escape(built))
             .replace("__FONTS__", scout.FONTS).replace("__THEMEHEAD__", scout.THEME_HEAD)
             .replace("__THEMETOGGLE__", scout.THEME_TOGGLE).replace("__THEMEJS__", scout.THEME_JS))
+    page = re.sub(r"(?m)^[ \t]+|[ \t]+$", "", page)
+    parts = re.split(r"(<(?:script|style)\b[^>]*>.*?</(?:script|style)>)", page, flags=re.I | re.S)
+    for i in range(0, len(parts), 2):
+        parts[i] = re.sub(r"\s+", " ", parts[i]).strip()
+    for i in range(1, len(parts), 2):
+        parts[i] = re.sub(r"(?m)^[ \t]*//[^\n]*\n?", "", parts[i])
+        parts[i] = re.sub(r"(?m)^\n", "", parts[i])
+        style = re.fullmatch(r"(?is)(<style\b[^>]*>)(.*?)(</style>)", parts[i])
+        if style:
+            css, out, quote, escaped, pending = style.group(2), [], None, False, False
+            for ch in css:
+                if quote:
+                    out.append(ch)
+                    if escaped: escaped = False
+                    elif ch == "\\": escaped = True
+                    elif ch == quote: quote = None
+                elif ch in "\"'":
+                    if pending and out and out[-1] not in "{:;,": out.append(" ")
+                    pending = False; quote = ch; out.append(ch)
+                elif ch.isspace(): pending = True
+                else:
+                    if pending and out and out[-1] not in "{:;,>(" and ch not in "{}:;,>)": out.append(" ")
+                    pending = False; out.append(ch)
+            parts[i] = style.group(1) + "".join(out).strip() + style.group(3)
+    return "".join(parts)
 
 
 
@@ -316,12 +341,9 @@ has just changed players, how far each habit can be trusted. Nothing to install:
   patch. With a composition or patch chosen, each share is recounted over those rounds only (marked with *).</li>
   <li><b>Open Rounds to check on VOD</b> under a set-up: the latest games with it, and the round numbers, to confirm it
   on footage before the meeting.</li>
-  <li><i>Optional, AI.</i> <b>Game plan (AI)</b> writes a one-page plan for the staff from the report on screen: three set-ups to prepare,
-  who to watch, and the rounds to review. <b>Player brief, translated (AI)</b> gives the report's content in English, French,
-  Spanish or Portuguese for the players. Both cite their rows, have every number checked against the report, and print.
-  They use the judges' access code, like <b>Ask the report</b>.</li>
-  <li><b>Copy link to this report</b> gives the exact page to share with the staff. <b>Print or save PDF</b> on a report gives
-  a two-page brief.</li>
+  <li><i>Optional, AI.</i> The <b>AI assistant</b> button has three tabs: <b>Ask</b> (chat), <b>Game plan</b> (staff), and
+  <b>Player brief</b> (translated for players). Both documents cite rows and can be copied or printed.</li>
+  <li><b>Copy link</b> shares this report; <b>Print or save PDF</b> gives a two-page brief.</li>
 </ol>
 
 <h2>How to read a report</h2>
@@ -533,10 +555,27 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
 .ask { position:fixed; top:0; right:0; bottom:0; z-index:30; width:min(420px,100vw); background:var(--bg); color:var(--ink);
   border-left:1px solid var(--line); box-shadow:-8px 0 28px rgb(0 0 0 / .18); display:flex; flex-direction:column; }
 .ask[hidden] { display:none; }
-.ask header { display:flex; justify-content:space-between; align-items:center; padding:16px 18px 6px; }
+.ask > header { display:flex; justify-content:space-between; align-items:center; padding:16px 18px 6px; }
 .ask h2 { margin:0; font:600 20px var(--head); }
 .ask .x { min-width:44px; min-height:44px; border:0; background:transparent; font-size:22px; cursor:pointer; }
 .ask .body { padding:0 18px 18px; overflow-y:auto; flex:1; }
+.ask .ai-panel { flex:1; min-height:0; display:flex; flex-direction:column; }
+.ask .ai-panel[hidden] { display:none; }
+.ask .tablist { display:flex; gap:4px; padding:8px 14px; border-bottom:1px solid var(--line); }
+.ask [role="tab"] { flex:1; min-height:42px; border:1px solid transparent; border-radius:7px; background:transparent;
+  color:var(--ink-2); font:600 14px var(--body); cursor:pointer; }
+.ask [role="tab"][aria-selected="true"] { border-color:var(--line); background:var(--steel-2); color:var(--ink); }
+.ask [role="tab"]:focus-visible { outline:2px solid var(--alarm); outline-offset:2px; }
+.ask #asklock { padding:0 18px 8px; }
+.ask .docctx { margin:12px 18px 4px; color:var(--ink-3); font-size:14px; }
+.ask .doccontrols { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:4px 18px 12px; }
+.ask .doctools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.ask .doclang { display:flex; align-items:center; gap:6px; color:var(--ink-2); font-size:14px; }
+.ask .doclang select { width:auto; padding:0 8px; }
+.ask .doc-paper { flex:1; min-height:0; overflow-y:auto; padding:8px 18px 18px; line-height:1.55; }
+.ask .doc-paper h3 { margin:4px 0 14px; font:600 24px/1.2 var(--head); }
+.ask .docbody h3 { font:600 15px var(--body); text-transform:uppercase; letter-spacing:.06em; color:var(--alarm); margin:18px 0 6px; }
+.ask .docbody ul { margin:0; padding-left:20px; } .ask .docbody li { margin:6px 0; } .ask .docbody p { margin:6px 0; }
 .ask .note { color:var(--ink-3); font-size:14px; margin:4px 0 12px; }
 .ask .chips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; } .ask .chips[hidden], .ask [hidden] { display:none; }
 .ask .chips button { border:1px solid var(--line); background:var(--steel-2); border-radius:16px; padding:6px 10px; font-size:13px; cursor:pointer; }
@@ -548,7 +587,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
 .ask .msg.user { align-self:flex-end; max-width:85%; background:var(--steel-2); border:1px solid var(--line);
   border-radius:16px 16px 4px 16px; padding:8px 13px; }
 .ask .msg.bot { align-self:stretch; }
-.ask .msg .cite { border:1px solid var(--line); background:var(--steel-2); color:var(--ink); border-radius:5px; padding:0 5px;
+.ask .msg .cite, .ask .docbody .cite { border:1px solid var(--line); background:var(--steel-2); color:var(--ink); border-radius:5px; padding:0 5px;
   font:600 13px var(--body); cursor:pointer; }
 .ask .meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; color:var(--ink-3); font-size:13px; margin-top:6px;
   white-space:normal; }
@@ -590,35 +629,16 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
 @media (max-width:700px) { .askgrip, .ask .sz { display:none; } }
 .actions { flex-wrap:wrap; justify-content:flex-end; }
 .copy[hidden] { display:none; }
-.doc { width:min(860px, calc(100vw - 32px)); max-height:calc(100vh - 48px); padding:0; border:1px solid var(--line); border-radius:12px;
-  background:var(--bg); color:var(--ink); box-shadow:0 24px 60px rgb(0 0 0 / .35); }
-.doc::backdrop { background:rgb(0 0 0 / .45); }
-.dochead { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding:18px 22px 10px;
-  border-bottom:1px solid var(--line); flex-wrap:wrap; }
-.dochead h2 { margin:2px 0 0; font:600 26px/1.15 var(--head); }
-.docctx { margin:0; color:var(--ink-3); font-size:14px; }
-.doctools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-.doclang { display:flex; gap:6px; align-items:center; font-size:14px; color:var(--ink-2); } .doclang span { white-space:nowrap; flex:none; }
-.doclang select { min-height:44px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); padding:0 8px; font:inherit; }
-.doc .x { min-width:44px; min-height:44px; border:0; background:transparent; color:var(--ink); font-size:24px; cursor:pointer; }
-.docbody { padding:6px 22px 8px; overflow-y:auto; max-height:calc(100vh - 210px); line-height:1.55; }
-.docbody h3 { font:600 15px var(--body); text-transform:uppercase; letter-spacing:.06em; color:var(--alarm); margin:18px 0 6px; }
-.docbody ul { margin:0; padding-left:20px; } .docbody li { margin:6px 0; } .docbody p { margin:6px 0; }
-.docbody .cite { border:1px solid var(--line); background:var(--steel-2); color:var(--ink); border-radius:5px; padding:0 5px;
-  font:600 13px var(--body); cursor:pointer; }
-.docbody .wait { color:var(--ink-2); padding:24px 0; }
-.docbody .err { color:var(--own); }
-.docfoot { margin:0; padding:10px 22px 16px; color:var(--ink-3); font-size:13px; border-top:1px solid var(--line); }
 @media print {
-  body.docprint > *:not(#doc) { display:none !important; }
-  body.docprint #doc { position:static; display:block; width:auto; max-height:none; border:0; box-shadow:none; color:#000; background:#fff; }
-  body.docprint .docbody { max-height:none; overflow:visible; }
-  body.docprint .doctools { display:none !important; }
-  body.docprint #doc::backdrop { background:none; }
-  body.docprint #doc { margin:0; }
-  body.docprint .docbody .cite { border:0; background:none; padding:0; font-weight:400; }
+  body.docprint > *:not(#ask) { display:none !important; }
+  body.docprint #ask { position:static; display:block; width:auto; height:auto; border:0; box-shadow:none; color:#000; background:#fff; }
+  body.docprint #ask > :not(.docpanel[data-print="true"]) { display:none !important; }
+  body.docprint #ask .docpanel[data-print="true"] { display:flex !important; overflow:visible; }
+  body.docprint #ask .docpanel[data-print="true"] .noprint { display:none !important; }
+  body.docprint #ask .docpanel[data-print="true"] .docctx { color:#333; margin:0 0 14px; }
+  body.docprint #ask .docpanel[data-print="true"] .doc-paper { display:block !important; overflow:visible; padding:0; }
+  body.docprint #ask .docpanel[data-print="true"] .docbody .cite { border:0; background:none; padding:0; font-weight:400; color:#000; }
 }
-@media print { .askbtn, .ask { display:none !important; } }
 @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style></head>
 <body>
@@ -662,58 +682,88 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
       <div><div class="t" id="agentst"></div><div class="d" id="agentsd"></div></div>
     </div>
     <div class="actions"><button type="button" class="copy" id="copy">Copy link to this report</button>
-      <button type="button" class="copy aidoc" data-task="plan" hidden>Game plan (AI)</button>
-      <button type="button" class="copy aidoc" data-task="brief" hidden>Player brief, translated (AI)</button></div>
+    </div>
   </div>
 </section>
 <div class="wrap"><iframe id="report" title="Scouting report" allow="fullscreen" allowfullscreen></iframe></div>
-<button class="askbtn" id="askopen" type="button" aria-controls="ask" aria-expanded="false" hidden>Ask the report</button>
-<aside class="ask" id="ask" hidden aria-label="Ask the report">
+<button class="askbtn" id="askopen" type="button" aria-controls="ask" aria-expanded="false" hidden>AI assistant</button>
+<aside class="ask" id="ask" hidden aria-label="AI assistant">
   <div class="askgrip" id="askgrip" role="separator" aria-orientation="vertical" aria-label="Drag to resize the panel"
        tabindex="0" title="Drag to make the panel wider or narrower"></div>
-  <header><h2>Ask the report</h2><div class="tools">
+  <header><h2>AI assistant</h2><div class="tools">
     <button class="sz" id="asknew" type="button" aria-label="New conversation" title="New conversation">&#8634;</button>
     <button class="sz" id="asknarrow" type="button" aria-label="Narrower panel" title="Narrower">&minus;</button>
     <button class="sz" id="askwide" type="button" aria-label="Wider panel" title="Wider">+</button>
     <button class="x" id="askclose" type="button" aria-label="Close">&times;</button></div></header>
-  <div class="body" id="askbody">
-    <p class="note">Ask about the report on screen, in any language, and follow up as in a chat. Answers use only this
-    report's figures, cite the rows they rest on (click one to see it), and every number is checked against the report.</p>
-    <div id="asklock">
-      <p class="note"><b>Reserved for the judges during the hackathon.</b> Enter the access code given in the submission.</p>
-      <div class="codebox"><input id="askcode" type="password" autocomplete="off" aria-label="Access code" placeholder="Access code">
-        <button id="asksave" type="button">Use code</button></div>
-    </div>
-    <div class="chips" id="askchips">
-      <button type="button">What should we prepare for first?</button>
-      <button type="button">Who holds the Operator, and when does he get his kills?</button>
-      <button type="button">Which of their set-ups are their own?</button>
-      <button type="button">Which rounds should our analyst watch on VOD?</button>
-      <button type="button">Résume ce rapport en trois points.</button>
-      <button type="button">¿Qué debemos preparar contra ellos?</button>
-    </div>
-    <div class="thread" id="askthread" aria-live="polite"></div>
+  <div id="asklock">
+    <p class="note"><b>Reserved for the judges during the hackathon.</b> Enter the access code given in the submission.</p>
+    <div class="codebox"><input id="askcode" type="password" autocomplete="off" aria-label="Access code" placeholder="Access code">
+      <button id="asksave" type="button">Use code</button></div>
   </div>
-  <div class="composer">
-    <p class="on" id="askon"></p>
-    <div class="inbox"><textarea id="askq" rows="1" maxlength="400" aria-label="Your question"
-      placeholder="Ask about this report…"></textarea>
-      <button class="send" id="askgo" type="button" aria-label="Send">&uarr;</button></div>
-    <p class="hint">Enter to send · Shift+Enter for a new line</p>
+  <div class="tablist" role="tablist" aria-label="AI assistant tools">
+    <button type="button" role="tab" id="tab-ask" aria-selected="true" aria-controls="panel-ask" tabindex="0">Ask</button>
+    <button type="button" role="tab" id="tab-plan" aria-selected="false" aria-controls="panel-plan" tabindex="-1">Game plan</button>
+    <button type="button" role="tab" id="tab-brief" aria-selected="false" aria-controls="panel-brief" tabindex="-1">Player brief</button>
   </div>
-</aside>
-<dialog class="doc" id="doc" aria-labelledby="doctitle">
-  <header class="dochead"><div><p class="docctx" id="docctx"></p><h2 id="doctitle">Game plan</h2></div>
-    <div class="doctools noprint">
-      <label class="doclang"><span>Language</span><select id="doclang">
+  <section class="ai-panel" id="panel-ask" role="tabpanel" aria-labelledby="tab-ask" tabindex="0">
+    <div class="body" id="askbody">
+      <p class="note">Ask about the report on screen, in any language, and follow up as in a chat. Answers use only this
+      report's figures, cite the rows they rest on (click one to see it), and every number is checked against the report.</p>
+      <div class="chips" id="askchips">
+        <button type="button">What should we prepare for first?</button>
+        <button type="button">Who holds the Operator, and when does he get his kills?</button>
+        <button type="button">Which of their set-ups are their own?</button>
+        <button type="button">Which rounds should our analyst watch on VOD?</button>
+        <button type="button">Résume ce rapport en trois points.</button>
+        <button type="button">¿Qué debemos preparar contra ellos?</button>
+      </div>
+      <div class="thread" id="askthread" aria-live="polite"></div>
+    </div>
+    <div class="composer">
+      <p class="on" id="askon"></p>
+      <div class="inbox"><textarea id="askq" rows="1" maxlength="400" aria-label="Your question"
+        placeholder="Ask about this report…"></textarea>
+        <button class="send" id="askgo" type="button" aria-label="Send">&uarr;</button></div>
+      <p class="hint">Enter to send · Shift+Enter for a new line</p>
+    </div>
+  </section>
+  <section class="ai-panel docpanel" id="panel-plan" role="tabpanel" aria-labelledby="tab-plan" tabindex="0" hidden data-task="plan">
+    <p class="docctx" data-docctx></p>
+    <div class="doccontrols noprint">
+      <label class="doclang"><span>Language</span><select class="doclang-select" data-lang>
         <option value="en">English</option><option value="fr">Français</option><option value="es">Español</option>
         <option value="pt">Português</option></select></label>
-      <button type="button" class="copy" id="docprint">Print or save PDF</button>
-      <button type="button" class="copy" id="doccopy">Copy</button>
-      <button type="button" class="x" id="docclose" aria-label="Close">&times;</button></div></header>
-  <div class="docbody" id="docbody" aria-live="polite"></div>
-  <p class="docfoot" id="docfoot"></p>
-</dialog>
+      <div class="doctools">
+        <button type="button" class="copy docwrite" data-write="plan">Write it</button>
+        <button type="button" class="copy" data-print="plan" hidden>Print or save PDF</button>
+        <button type="button" class="copy" data-copy-doc="plan" hidden>Copy</button>
+      </div>
+    </div>
+    <article class="doc-paper" data-paper="plan" hidden>
+      <h3 class="doc-title" data-title="plan"></h3>
+      <div class="docbody" data-body="plan" aria-live="polite"></div>
+      <p class="docfoot" data-foot="plan"></p>
+    </article>
+  </section>
+  <section class="ai-panel docpanel" id="panel-brief" role="tabpanel" aria-labelledby="tab-brief" tabindex="0" hidden data-task="brief">
+    <p class="docctx" data-docctx></p>
+    <div class="doccontrols noprint">
+      <label class="doclang"><span>Language</span><select class="doclang-select" data-lang>
+        <option value="en">English</option><option value="fr">Français</option><option value="es">Español</option>
+        <option value="pt">Português</option></select></label>
+      <div class="doctools">
+        <button type="button" class="copy docwrite" data-write="brief">Write it</button>
+        <button type="button" class="copy" data-print="brief" hidden>Print or save PDF</button>
+        <button type="button" class="copy" data-copy-doc="brief" hidden>Copy</button>
+      </div>
+    </div>
+    <article class="doc-paper" data-paper="brief" hidden>
+      <h3 class="doc-title" data-title="brief"></h3>
+      <div class="docbody" data-body="brief" aria-live="polite"></div>
+      <p class="docfoot" data-foot="brief"></p>
+    </article>
+  </section>
+</aside>
 <footer id="how"><div class="wrap">
   <p><b>How the numbers are made:</b> the data, the method and the trust figures are on their own page,
   <a href="method.html">How the numbers are made</a>. Only aggregates are shown; this demo is removed after the judging period.</p>
@@ -784,6 +834,7 @@ function renderPickers() {
 function load(write = true) {
   renderPickers();
   const s = slug(); if (!s) return;
+  if (typeof resetDocuments === "function") resetDocuments(s);
   const f = $("#report");
   if (!f.src.endsWith("r/" + s + ".html")) f.src = "r/" + s + ".html";
   // The address changes only once the coach picks something (or arrived on a link to a report).
@@ -922,6 +973,36 @@ function sideCell(e, map, side) {
   finally { state.side = current; }
 }
 function askLock() { $("#asklock").hidden = Boolean(localStorage.getItem(CODE_KEY)); }
+const AI_TAB_KEY = "carryover-ai-tab", AI_TABS = ["ask", "plan", "brief"];
+let activeAiTab = AI_TABS.includes(sessionStorage.getItem(AI_TAB_KEY)) ? sessionStorage.getItem(AI_TAB_KEY) : "ask";
+let focusedAiTab = activeAiTab;
+function selectAiTab(name, focus = false) {
+  if (!AI_TABS.includes(name)) name = "ask";
+  activeAiTab = focusedAiTab = name;
+  sessionStorage.setItem(AI_TAB_KEY, name);
+  for (const tab of document.querySelectorAll('[role="tab"]')) {
+    const selected = tab.id === "tab-" + name;
+    tab.setAttribute("aria-selected", String(selected)); tab.tabIndex = selected ? 0 : -1;
+    document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+  }
+  $("#asknew").hidden = name !== "ask";
+  if (name !== "ask") ensureDocument(name);
+  if (focus) $("#tab-" + name).focus();
+}
+const tablist = $(".tablist");
+tablist.addEventListener("click", e => { const tab = e.target.closest('[role="tab"]'); if (tab) selectAiTab(tab.id.slice(4)); });
+tablist.addEventListener("keydown", e => {
+  const tab = e.target.closest('[role="tab"]'); if (!tab) return;
+  const index = AI_TABS.indexOf(tab.id.slice(4));
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    const step = e.key === "ArrowRight" ? 1 : -1, next = AI_TABS[(index + step + AI_TABS.length) % AI_TABS.length];
+    focusedAiTab = next;
+    for (const name of AI_TABS) $("#tab-" + name).tabIndex = name === next ? 0 : -1;
+    $("#tab-" + next).focus(); e.preventDefault();
+  } else if (e.key === "Enter" || e.key === " ") {
+    selectAiTab(focusedAiTab); e.preventDefault();
+  }
+});
 function reportLabel() {
   const e = entry(); if (!e) return "";
   const who = e.name || (e.team + " (new roster)");
@@ -929,7 +1010,10 @@ function reportLabel() {
 }
 function askToggle(open) {
   askPanel.hidden = !open; $("#askopen").setAttribute("aria-expanded", String(open));
-  if (open) { askLock(); drawChat(); (localStorage.getItem(CODE_KEY) ? askQ : $("#askcode")).focus(); } else $("#askopen").focus();
+  if (open) {
+    selectAiTab(sessionStorage.getItem(AI_TAB_KEY) || activeAiTab);
+    askLock(); drawChat(); (localStorage.getItem(CODE_KEY) ? (activeAiTab === "ask" ? askQ : $("#tab-" + activeAiTab)) : $("#askcode")).focus();
+  } else $("#askopen").focus();
 }
 $("#askopen").addEventListener("click", () => askToggle(askPanel.hidden));
 // Panel width: drag the left edge, use the - and + buttons, or the arrow keys on the edge; kept for the next visit.
@@ -959,7 +1043,8 @@ grip.addEventListener("keydown", e => {
 $("#askclose").addEventListener("click", () => askToggle(false));
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !askPanel.hidden) askToggle(false); });
 $("#asksave").addEventListener("click", () => {
-  const c = $("#askcode").value.trim(); if (c) { localStorage.setItem(CODE_KEY, c); askLock(); askQ.focus(); }
+  const c = $("#askcode").value.trim();
+  if (c) { localStorage.setItem(CODE_KEY, c); askLock(); (activeAiTab === "ask" ? askQ : $("#tab-" + activeAiTab)).focus(); }
 });
 $("#askcode").addEventListener("keydown", e => { if (e.key === "Enter") $("#asksave").click(); });
 $("#askchips").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { askQ.value = b.textContent; ask(); } });
@@ -1079,85 +1164,181 @@ async function ask() {
 // ---- One-click documents: a game plan for the staff, the brief for the players in their language ----
 const DOC = {plan: {en: "Game plan", fr: "Plan de jeu", es: "Plan de juego", pt: "Plano de jogo"},
              brief: {en: "Player brief", fr: "Brief joueurs", es: "Brief para jugadores", pt: "Briefing dos jogadores"}};
-const HEADS = {PREPARE: {en: "Prepare for", fr: "À préparer", es: "Preparar", pt: "Preparar"},
-               WATCH: {en: "Watch", fr: "À surveiller", es: "Vigilar", pt: "Observar"},
-               VOD: {en: "Rounds to review", fr: "Rounds à revoir", es: "Rondas para revisar", pt: "Rounds para rever"},
-               HEADLINE: {en: "In short", fr: "En bref", es: "En resumen", pt: "Em resumo"},
-               SETUPS: {en: "Their set-ups", fr: "Leurs set-ups", es: "Sus set-ups", pt: "Os set-ups deles"},
-               OPERATOR: {en: "Operator", fr: "Operator", es: "Operator", pt: "Operator"}};
-const docEl = $("#doc"), docBody = $("#docbody"), LANG_KEY = "carryover-lang";
-let docTask = "plan", docText = "", docBusy = false;
-$("#doclang").value = localStorage.getItem(LANG_KEY) || (["fr", "es", "pt"].find(l => (navigator.language || "").startsWith(l)) || "en");
-const cites = t => escHtml(t).replace(/\\[([A-Za-z]*\\d+|Op)\\]/g, '<button type="button" class="cite" data-tag="$1">$1</button>');
+// docHtml:start
+const DOC_HEADS = {PREPARE: {en: "Prepare for", fr: "À préparer", es: "Preparar", pt: "Preparar"},
+                   WATCH: {en: "Watch", fr: "À surveiller", es: "Vigilar", pt: "Observar"},
+                   VOD: {en: "Rounds to review", fr: "Rounds à revoir", es: "Rondas para revisar", pt: "Rounds para rever"},
+                   HEADLINE: {en: "In short", fr: "En bref", es: "En resumen", pt: "Em resumo"},
+                   SETUPS: {en: "Their set-ups", fr: "Leurs set-ups", es: "Sus set-ups", pt: "Os set-ups deles"},
+                   OPERATOR: {en: "Operator", fr: "Operator", es: "Operator", pt: "Operator"}};
+const docEscape = value => String(value).replace(/[&<>"']/g, ch => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[ch]));
+const docCites = value => docEscape(value).replace(/\\[([A-Za-z]*\\d+|Op)\\]/g,
+  '<button type="button" class="cite" data-tag="$1">$1</button>');
 function docHtml(text, lang) {
-  // Section headings come back in English capitals; lines starting with "-" become a list.
   const out = []; let list = false;
   for (const raw of String(text).split("\\n")) {
-    const line = raw.replace(/^[#*\\s]+|[*\\s]+$/g, "").trim();
-    const h = line.replace(/[:\\s]+$/, "").toUpperCase().replace("SET-UPS", "SETUPS");
-    if (HEADS[h]) { if (list) { out.push("</ul>"); list = false; } out.push("<h3>" + HEADS[h][lang] + "</h3>"); continue; }
+    const line = raw.trim();
     if (!line) continue;
-    const item = raw.trim().match(/^[-•*]\\s+(.*)$/);
-    if (item) { if (!list) { out.push("<ul>"); list = true; } out.push("<li>" + cites(item[1].replace(/\\*\\*/g, "")) + "</li>"); }
-    else { if (list) { out.push("</ul>"); list = false; } out.push("<p>" + cites(line) + "</p>"); }
+    const heading = line.replace(/^[#*\\s]+|[*\\s]+$/g, "").replace(/[:\\s]+$/, "").toUpperCase().replace(/SET-UPS/g, "SETUPS");
+    if (DOC_HEADS[heading]) {
+      if (list) { out.push("</ul>"); list = false; }
+      out.push("<h3>" + docEscape(DOC_HEADS[heading][lang] || DOC_HEADS[heading].en) + "</h3>"); continue;
+    }
+    const item = line.match(/^[-•*]\\s+(.*)$/);
+    if (item) {
+      if (!list) { out.push("<ul>"); list = true; }
+      out.push("<li>" + docCites(item[1].replace(/\\*\\*/g, "")) + "</li>");
+    } else {
+      if (list) { out.push("</ul>"); list = false; }
+      out.push("<p>" + docCites(line) + "</p>");
+    }
   }
   if (list) out.push("</ul>");
   return out.join("");
 }
-async function makeDoc() {
-  const code = localStorage.getItem(CODE_KEY), s = slug(), lang = $("#doclang").value;
-  if (!code) { docEl.close(); askToggle(true); return; }
-  if (!s || docBusy) return;
-  localStorage.setItem(LANG_KEY, lang);
-  $("#doctitle").textContent = DOC[docTask][lang];
-  $("#docctx").textContent = reportLabel();
-  const cacheKey = "carryover-doc|" + s + "|" + docTask + "|" + lang, kept = sessionStorage.getItem(cacheKey);
-  if (kept) { const d = JSON.parse(kept); return showDoc(d, lang, d.s); }
-  docBusy = true; docText = "";
-  docBody.innerHTML = '<div class="wait">Writing from the report <span class="timer" id="doctimer">0.0 s</span></div>';
-  $("#docfoot").textContent = "";
+// docHtml:end
+const LANG_KEY = "carryover-lang", LANGUAGES = ["en", "fr", "es", "pt"];
+const langSelects = [...document.querySelectorAll(".doclang-select")];
+const savedLang = localStorage.getItem(LANG_KEY);
+let docLanguage = LANGUAGES.includes(savedLang) ? savedLang : (LANGUAGES.slice(1).find(l => (navigator.language || "").startsWith(l)) || "en");
+langSelects.forEach(select => { select.value = docLanguage; });
+const docViews = {plan: {slug:null, written:false, busy:false, token:0}, brief: {slug:null, written:false, busy:false, token:0}};
+let docReportSlug = null;
+function docPanel(task) { return document.querySelector('.docpanel[data-task="' + task + '"]'); }
+function docCacheKey(s, task, lang) { return "carryover-doc|" + s + "|" + task + "|" + lang; }
+function docNode(task, kind) { return document.querySelector('[data-' + kind + '="' + task + '"]'); }
+function updateDocContexts() {
+  document.querySelectorAll(".docpanel .docctx").forEach(el => { el.textContent = "On: " + reportLabel(); });
+}
+function showDoc(task, d, lang, ms) {
+  const view = docViews[task];
+  view.written = true;
+  docNode(task, "title").textContent = DOC[task][lang];
+  docNode(task, "body").innerHTML = docHtml(d.answer || "", lang);
+  docNode(task, "foot").textContent = "Written by " + (d.model === "Gemini" ? "Gemini" : "a free model on OpenRouter") + " in " + secs(ms || 0) +
+    " from this report; numbers checked. Counter ideas are suggestions, not tested plays.";
+  docNode(task, "paper").hidden = false;
+  docNode(task, "write").hidden = true;
+  docNode(task, "print").hidden = false; docNode(task, "copy-doc").hidden = false;
+}
+function showDocError(task, lang, message, tried = []) {
+  docViews[task].written = false;
+  docNode(task, "title").textContent = DOC[task][lang];
+  docNode(task, "body").innerHTML = '<p class="err">' + escHtml(message) + "</p>" +
+    (tried.length ? '<ul class="why">' + tried.map(reason => "<li>" + escHtml(reason) + "</li>").join("") + "</ul>" : "");
+  docNode(task, "foot").textContent = "";
+  docNode(task, "paper").hidden = false;
+  docNode(task, "write").hidden = false;
+  docNode(task, "print").hidden = true; docNode(task, "copy-doc").hidden = true;
+}
+function readCachedDoc(task, s, lang) {
+  const kept = sessionStorage.getItem(docCacheKey(s, task, lang)); if (!kept) return false;
+  try { const d = JSON.parse(kept); if (d && typeof d.answer === "string") { showDoc(task, d, lang, d.s); return true; } }
+  catch (e) { sessionStorage.removeItem(docCacheKey(s, task, lang)); }
+  return false;
+}
+function resetDocument(task, s) {
+  const view = docViews[task], panel = docPanel(task);
+  view.token++; view.slug = s; view.written = false; view.busy = false;
+  docNode(task, "write").hidden = false; docNode(task, "write").disabled = false; docNode(task, "write").textContent = "Write it";
+  docNode(task, "print").hidden = true; docNode(task, "copy-doc").hidden = true;
+  docNode(task, "paper").hidden = true; docNode(task, "body").textContent = ""; docNode(task, "foot").textContent = "";
+  docNode(task, "title").textContent = DOC[task][docLanguage];
+  panel.removeAttribute("data-print");
+  if (s) readCachedDoc(task, s, docLanguage);
+}
+function resetDocuments(s) {
+  updateDocContexts();
+  if (docReportSlug === s) return;
+  docReportSlug = s;
+  for (const task of ["plan", "brief"]) resetDocument(task, s);
+}
+function ensureDocument(task) {
+  const s = slug();
+  if (docReportSlug !== s) resetDocuments(s);
+  else if (docViews[task].slug !== s) resetDocument(task, s);
+  updateDocContexts();
+  if (s && !docViews[task].written) readCachedDoc(task, s, docLanguage);
+}
+function hasCachedDocument(task, s) {
+  const prefix = "carryover-doc|" + s + "|" + task + "|";
+  for (let i = 0; i < sessionStorage.length; i++) if (sessionStorage.key(i).startsWith(prefix)) return true;
+  return false;
+}
+async function makeDoc(task) {
+  const code = localStorage.getItem(CODE_KEY), s = slug(), lang = docLanguage, view = docViews[task];
+  if (!code) { askLock(); $("#askcode").focus(); return; }
+  if (!s || view.busy) return;
+  ensureDocument(task);
+  if (readCachedDoc(task, s, lang)) return;
+  const token = ++view.token, cacheKey = docCacheKey(s, task, lang), body = docNode(task, "body"), write = docNode(task, "write");
+  view.busy = true; write.disabled = true; write.textContent = "Writing…";
+  docNode(task, "print").hidden = true; docNode(task, "copy-doc").hidden = true;
+  docNode(task, "paper").hidden = false; docNode(task, "title").textContent = DOC[task][lang];
+  body.innerHTML = '<div class="wait">Writing from the report <span class="timer" data-timer="' + task + '">0.0 s</span></div>';
+  docNode(task, "foot").textContent = "";
   const t0 = performance.now();
-  const tick = setInterval(() => { const el = document.getElementById("doctimer"); if (el) el.textContent = secs(performance.now() - t0); }, 100);
+  const tick = setInterval(() => { const timer = docNode(task, "timer"); if (timer) timer.textContent = secs(performance.now() - t0); }, 100);
   try {
     const r = await fetch("api/ask", {method: "POST", headers: {"content-type": "application/json"},
-                                      body: JSON.stringify({slug: s, code, task: docTask, lang})});
+                                      body: JSON.stringify({slug: s, code, task, lang})});
     const d = await r.json().catch(() => ({error: "No answer from the server."}));
     if (r.status === 401) { localStorage.removeItem(CODE_KEY); askLock(); }
     if (!r.ok) {
-      docBody.innerHTML = '<p class="err">' + escHtml(d.error || "Something went wrong.") + "</p>" +
-        (d.tried && d.tried.length ? '<ul class="why">' + d.tried.map(w => "<li>" + escHtml(w) + "</li>").join("") + "</ul>" : "");
+      if (view.token === token && view.slug === s && docLanguage === lang)
+        showDocError(task, lang, d.error || "Something went wrong.", d.tried || []);
     } else {
-      d.s = performance.now() - t0;
-      sessionStorage.setItem(cacheKey, JSON.stringify(d));
-      showDoc(d, lang, d.s);
+      d.s = performance.now() - t0; sessionStorage.setItem(cacheKey, JSON.stringify(d));
+      if (view.token === token && view.slug === s) {
+        view.written = true;
+        if (slug() === s && docLanguage === lang) showDoc(task, d, lang, d.s);
+      }
     }
-  } catch (e) { docBody.innerHTML = '<p class="err">The assistant could not be reached.</p>'; }
-  finally { clearInterval(tick); docBusy = false; }
+  } catch (e) {
+    if (view.token === token && view.slug === s && docLanguage === lang) showDocError(task, lang, "The assistant could not be reached.");
+  } finally {
+    clearInterval(tick);
+    if (view.token === token) {
+      view.busy = false; write.disabled = false; write.textContent = "Write it"; write.hidden = view.written;
+      if (view.slug === s && view.written && docLanguage !== lang) makeDoc(task);
+    }
+  }
 }
-function showDoc(d, lang, ms) {
-  docText = d.answer;
-  docBody.innerHTML = docHtml(d.answer, lang);
-  $("#docfoot").textContent = "Written by " + (d.model === "Gemini" ? "Gemini" : "a free model on OpenRouter") + " in " + secs(ms) +
-    " from this report only; every number is checked against the report. Counter ideas are suggestions, not tested plays.";
-}
-document.querySelectorAll(".aidoc").forEach(b => b.addEventListener("click", () => {
-  docTask = b.dataset.task; if (!docEl.open) docEl.showModal(); makeDoc();
-}));
-$("#doclang").addEventListener("change", makeDoc);
-$("#docclose").addEventListener("click", () => docEl.close());
-$("#doccopy").addEventListener("click", async e => {
-  const text = $("#doctitle").textContent + " · " + $("#docctx").textContent + "\\n\\n" + docBody.innerText;
-  try { await navigator.clipboard.writeText(text); e.target.textContent = "Copied"; } catch (err) { e.target.textContent = "Select to copy"; }
-  setTimeout(() => { e.target.textContent = "Copy"; }, 1800);
+for (const select of langSelects) select.addEventListener("change", e => {
+  const lang = e.target.value; if (!LANGUAGES.includes(lang)) return;
+  docLanguage = lang; localStorage.setItem(LANG_KEY, lang); langSelects.forEach(other => { other.value = lang; });
+  for (const task of ["plan", "brief"]) {
+    const view = docViews[task], s = slug();
+    docNode(task, "title").textContent = DOC[task][lang];
+    if (view.slug === s && (view.written || hasCachedDocument(task, s))) { view.written = true; makeDoc(task); }
+  }
 });
-$("#docprint").addEventListener("click", () => { document.body.classList.add("docprint"); window.print(); });
-window.addEventListener("afterprint", () => document.body.classList.remove("docprint"));
-docBody.addEventListener("click", e => { const c = e.target.closest(".cite"); if (c) { docEl.close(); showRow(c.dataset.tag); } });
+askPanel.addEventListener("click", async e => {
+  const write = e.target.closest("[data-write]");
+  if (write) { makeDoc(write.dataset.write); return; }
+  const copy = e.target.closest("[data-copy-doc]");
+  if (copy) {
+    const task = copy.dataset.copyDoc, text = docNode(task, "title").textContent + " · On: " + reportLabel() + "\\n\\n" + docNode(task, "body").innerText;
+    try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; } catch (err) { copy.textContent = "Select to copy"; }
+    setTimeout(() => { copy.textContent = "Copy"; }, 1800); return;
+  }
+  const print = e.target.closest("[data-print]");
+  if (print) {
+    document.querySelectorAll(".docpanel").forEach(panel => panel.removeAttribute("data-print"));
+    docPanel(print.dataset.print).setAttribute("data-print", "true"); document.body.classList.add("docprint"); window.print(); return;
+  }
+  const cite = e.target.closest(".docbody .cite");
+  if (cite) { if (innerWidth <= 700) askToggle(false); showRow(cite.dataset.tag); }
+});
+window.addEventListener("afterprint", () => {
+  document.body.classList.remove("docprint"); document.querySelectorAll(".docpanel").forEach(panel => panel.removeAttribute("data-print"));
+});
 fetch("api/ask").then(r => r.ok ? r.json() : {}).then(d => {
-  if (d.enabled) { $("#askopen").hidden = false; document.querySelectorAll(".aidoc").forEach(b => { b.hidden = false; }); }
+  if (d.enabled) $("#askopen").hidden = false;
 }).catch(() => {});
 state = fromSlug(location.hash.slice(1)) || fromSlug(MENU.case) || {mode:"roster", who:null, side:"defense", map:null, agents:true};
 if (!state.who) state.who = options()[0][0];
+selectAiTab(activeAiTab);
 load(Boolean(location.hash.slice(1)));
 </script>
 <script>__THEMEJS__</script>
