@@ -166,36 +166,59 @@ Method details: [docs/EVAL_PLAN.md](docs/EVAL_PLAN.md).
 
 | Tool | What it did in this project | Where to see it |
 |---|---|---|
-| PyCharm | Project, interpreter and source roots; shared run configurations for every step (Build cache, Validate cache, Position accuracy, Tests, Check no data, Evaluate, Backtest roster report, Scout Cloud9 GC); commits and pushes | `.idea/runConfigurations/` |
+| PyCharm | Project, interpreter and source roots; shared run configurations for every step (Build cache, Validate cache, Position accuracy, Tests, Check no data, Evaluate, Backtest roster report, Scout Cloud9 GC, Build site, Check site); commits and pushes | `.idea/runConfigurations/` |
 | Junie (JetBrains Air) | Wrote 14 of the 15 test suites (111 of 113 tests), and from 16 December makes the code changes itself: the chat's switch to the other side's report (a question such as "and in attack?" opens that report and asks there; 7 JavaScript tests), then the single AI assistant panel with its three tabs (7 JavaScript tests), then the coach page layout (the roster headline, the how-it-works steps folded after the first visit, one action bar that stays at the top while the report scrolls, and wrapping fixes in the report; 5 tests), then finishing touches found in review (2 tests). Its test suites cover: data reader and settings, cache parser, team-change detection, evaluation statistics, map and set-up helpers, the report features (counter ideas, filters, place names hidden off the floor plan, Operator thresholds, the attack side and the hosted-site guard), the counter ideas per ability, the headline, the Operator angles and the printed brief, and the functions behind the headline numbers (set-up selection, matching, marker spreading, names shared by two players or teams, backtest cohorts), and the assistant (its facts files, the site guard for them, and in JavaScript the number check, the citation check, the access code, the daily cap and the fallback between providers), and the four scouting additions (Operator time bands, rounds to check on VOD, composition and patch filters, Scout Cloud9). In all, about 3 h 22 min of agent time across fourteen tasks, guided by the project rules in [`.junie/guidelines.md`](.junie/guidelines.md). Two of its suites found real gaps, each marked as an expected failure until fixed: the key above the list had no hover explanation, and the set-up list ordered agents on spots the per-agent cap had already dropped. Its tests caught a source change that broke two of them | `tests/`, `web/tests/`, [AI_WORKLOG.md](AI_WORKLOG.md) |
 
 Every AI-assisted step, with what was kept or fixed, is logged in [AI_WORKLOG.md](AI_WORKLOG.md).
 
 ## Setup
 
-The GRID data is licensed for the hackathon only and is **not** in this repository. Clone it next to this project:
+Needs Python 3.12 or later, and Node.js 22 or later for the JavaScript tests (the version the tests workflow uses). With Node.js 20 they run only where the shell expands `*.test.js` (bash, zsh); PowerShell and cmd pass the pattern to Node.js unexpanded, and Node.js only expands it itself from version 21.
 
-```bash
+**1. Install and test, without the data** (about 2 minutes). The tests build their own small GRID-shaped inputs and never read the data. From the project folder:
+
+```
+python -m venv .venv
+.venv\Scripts\activate          # Windows (PowerShell or cmd, including the PyCharm terminal)
+source .venv/bin/activate       # macOS and Linux, instead of the line above
+pip install -e ".[dev]"
+pytest
+node --test web/tests/*.test.js
+python tools/check_no_data.py
+```
+
+- If PyCharm already created `.venv` when it opened the project, `python -m venv .venv` reuses that folder.
+- If PowerShell answers that `activate.ps1` "cannot be loaded because running scripts is disabled on this system" (the default on a new Windows installation), run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in the same terminal, then the activate line again. This setting lasts only as long as that terminal is open.
+- The quotes around `.[dev]` are needed in zsh, the default shell on macOS; they do no harm elsewhere.
+- Expected results: 85 Python tests passed, 28 JavaScript tests passed, and `OK: no GRID data tracked or staged.`
+
+Checked from a fresh clone on 2026-12-17, without the data (Windows 11, PowerShell in the PyCharm terminal, Python 3.12.10, Node.js 22.23.5): `pip install -e ".[dev]"` took 1 min 43 s, the 85 Python tests passed in 7.3 s, the 28 JavaScript tests passed in 1.2 s, and `python tools/check_no_data.py` reported `OK: no GRID data tracked or staged.` in under 1 s. The same install, data check and tests run on every push ([tests workflow](.github/workflows/tests.yml)).
+
+**2. Get the data.** Every step below needs the GRID data, which is licensed for the hackathon only and is **not** in this repository. Clone it next to this project:
+
+```
 git clone --filter=blob:none --sparse https://github.com/cloud9esports/stl-hackathon-2026-grid-starter.git
 cd stl-hackathon-2026-grid-starter
 git sparse-checkout set meta val val-ability-supplements
 ```
 
-or point `STL_DATA_DIR` at an existing clone (see `.env.example`). Then:
+or point `STL_DATA_DIR` at an existing clone, as an environment variable or in a `.env` file copied from `.env.example`.
 
-```bash
-python -m venv .venv
-.venv\Scripts\activate        # Windows; on macOS/Linux: source .venv/bin/activate
-pip install -e .[dev]
-pytest
-python -m carryover.cache      # builds cache/ from the data clone, once (3 h 21 min on a 3.8 GB RAM laptop, 4 workers)
-python -m carryover.evaluate   # eval/results.md and the trust figures used by the report
-python -m carryover.backtest   # eval/report_backtest.md and the backtest figures used by the report
+**3. Build the cache and the figures** (needs the data):
+
+```
+python -m carryover.cache --workers 4   # builds cache/ from the data clone, once: 3 h 21 min on a 3.8 GB RAM laptop
+python -m carryover.evaluate            # eval/results.md and the trust figures used by the report
+python -m carryover.backtest            # eval/report_backtest.md and the backtest figures used by the report
 ```
 
-Python 3.12 or later. Then run the `python -m carryover.scout` commands above.
+The cache runs 2 worker processes unless `--workers` says otherwise; each needs about 1 GB of memory.
 
-Checked from a fresh clone on 2026-12-16: `pip install -e .[dev]` took 4 min 5 s, and the 49 tests passed in 10 s without the data, since they build their own small GRID-shaped inputs. The same install, data check and tests run on every push ([tests workflow](.github/workflows/tests.yml)).
+**4. Reports and the site** (needs the cache):
+
+- One report: the `python -m carryover.scout` commands above write one HTML file each to `cache/reports/`.
+- The static site: `python -m carryover.site --workers 2` writes the coach page and the 1,261 reports to `cache/site/` (about 36 minutes from scratch on the same laptop). `--resume` keeps report pages already built, `--limit N` builds only the case study and N other reports as a quick check, and `--fresh` recomputes every report instead of re-rendering the ones kept in `cache/site_data/`.
+- Before hosting: `python tools/check_site.py` must print `OK: <n> reports checked`; it fails if the bundle in `cache/site/` holds anything but aggregates.
 
 ## Data sources
 

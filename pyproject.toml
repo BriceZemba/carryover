@@ -1,7 +1,7 @@
 [project]
 name = "carryover"
 version = "0.1.0"
-description = "Scout the players, not the roster: which VALORANT habits follow a player to a new team, measured on real team changes."
+description = "A VALORANT scouting report for coaches, built for the moment a roster is new: where the opponent will set up its utility, who will hold the Operator, and how far to trust each line."
 requires-python = ">=3.12"
 license = { text = "MIT" }
 dependencies = [
