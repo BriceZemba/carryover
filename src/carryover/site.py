@@ -531,11 +531,7 @@ iframe { display:block; width:100%; border:0; min-height:900px; background:var(-
 footer { background:var(--steel); margin-top:24px; }
 footer .wrap { padding-top:28px; padding-bottom:40px; color:var(--ink-2); font-size:15px; }
 footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
-.askbtn[hidden] { display:none; }
-.askbtn { position:fixed; right:20px; bottom:20px; z-index:20; min-height:48px; padding:0 18px; border:0; border-radius:24px;
-  background:var(--ink); color:var(--bg); font-weight:600; box-shadow:0 6px 20px rgb(0 0 0 / .25); cursor:pointer; }
-@media (min-width:701px) { .askbtn { display:none; } }
-.askbtn:focus-visible, .ask button:focus-visible, .ask textarea:focus-visible, .ask input:focus-visible { outline:2px solid var(--alarm); outline-offset:2px; }
+.ask button:focus-visible, .ask textarea:focus-visible, .ask input:focus-visible { outline:2px solid var(--alarm); outline-offset:2px; }
 .ask { position:fixed; top:0; right:0; bottom:0; z-index:30; width:min(420px,100vw); background:var(--bg); color:var(--ink);
   border-left:1px solid var(--line); box-shadow:-8px 0 28px rgb(0 0 0 / .18); display:flex; flex-direction:column; }
 .ask[hidden] { display:none; }
@@ -552,11 +548,13 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
 .ask [role="tab"]:focus-visible { outline:2px solid var(--alarm); outline-offset:2px; }
 .ask #asklock { padding:0 18px 8px; }
 .ask .docctx { margin:12px 18px 4px; color:var(--ink-3); font-size:14px; }
+.ask .docintro { margin:0 18px 8px; color:var(--ink-2); font-size:14px; }
 .ask .doccontrols { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:4px 18px 12px; }
 .ask .doctools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .ask .doclang { display:flex; align-items:center; gap:6px; color:var(--ink-2); font-size:14px; }
 .ask .doclang select { width:auto; padding:0 8px; }
 .ask .doc-paper { flex:1; min-height:0; overflow-y:auto; padding:8px 18px 18px; line-height:1.55; }
+.ask .docfoot { color:var(--ink-3); font-size:13px; border-top:1px solid var(--line); padding-top:10px; margin-top:14px; }
 .ask .doc-paper h3 { margin:4px 0 14px; font:600 24px/1.2 var(--head); }
 .ask .docbody h3 { font:600 15px var(--body); text-transform:uppercase; letter-spacing:.06em; color:var(--alarm); margin:18px 0 6px; }
 .ask .docbody ul { margin:0; padding-left:20px; } .ask .docbody li { margin:6px 0; } .ask .docbody p { margin:6px 0; }
@@ -613,7 +611,6 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
 @media (max-width:700px) { .askgrip, .ask .sz { display:none; } }
 .copy[hidden] { display:none; }
 @media (max-width:700px) {
-  body.has-assistant { padding-bottom:84px; }
   .reportbar-inner { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; padding-top:6px; padding-bottom:6px; }
   .report-actions { width:100%; gap:6px; }
   .report-actions .copy { flex:1 1 auto; min-width:0; padding:0 8px; font-size:14px; }
@@ -625,6 +622,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
   body.docprint #ask .docpanel[data-print="true"] { display:flex !important; overflow:visible; }
   body.docprint #ask .docpanel[data-print="true"] .noprint { display:none !important; }
   body.docprint #ask .docpanel[data-print="true"] .docctx { color:#333; margin:0 0 14px; }
+  body.docprint #ask .docpanel[data-print="true"] .docfoot { color:var(--ink-3); }
   body.docprint #ask .docpanel[data-print="true"] .doc-paper { display:block !important; overflow:visible; padding:0; }
   body.docprint #ask .docpanel[data-print="true"] .docbody .cite { border:0; background:none; padding:0; font-weight:400; color:#000; }
 }
@@ -685,7 +683,6 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
   </div></div>
   <div class="wrap"><iframe id="report" title="Scouting report" allow="fullscreen" allowfullscreen></iframe></div>
 </div>
-<button class="askbtn" id="askopen" type="button" aria-controls="ask" aria-expanded="false" hidden>AI assistant</button>
 <aside class="ask" id="ask" hidden aria-label="AI assistant">
   <div class="askgrip" id="askgrip" role="separator" aria-orientation="vertical" aria-label="Drag to resize the panel"
        tabindex="0" title="Drag to make the panel wider or narrower"></div>
@@ -728,6 +725,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
   </section>
   <section class="ai-panel docpanel" id="panel-plan" role="tabpanel" aria-labelledby="tab-plan" tabindex="0" hidden data-task="plan">
     <p class="docctx" data-docctx></p>
+    <p class="docintro noprint" data-intro="plan">A one-page plan for the staff from this report: what to prepare, who to watch, the rounds to review.</p>
     <div class="doccontrols noprint">
       <label class="doclang"><span>Language</span><select class="doclang-select" data-lang>
         <option value="en">English</option><option value="fr">Français</option><option value="es">Español</option>
@@ -746,6 +744,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
   </section>
   <section class="ai-panel docpanel" id="panel-brief" role="tabpanel" aria-labelledby="tab-brief" tabindex="0" hidden data-task="brief">
     <p class="docctx" data-docctx></p>
+    <p class="docintro noprint" data-intro="brief">This report's content for the players, in the language chosen above.</p>
     <div class="doccontrols noprint">
       <label class="doclang"><span>Language</span><select class="doclang-select" data-lang>
         <option value="en">English</option><option value="fr">Français</option><option value="es">Español</option>
@@ -1024,14 +1023,12 @@ function reportLabel() {
 }
 function askToggle(open) {
   askPanel.hidden = !open;
-  $("#askopen").setAttribute("aria-expanded", String(open));
   $("#askbar").setAttribute("aria-expanded", String(open));
   if (open) {
     selectAiTab(sessionStorage.getItem(AI_TAB_KEY) || activeAiTab);
     askLock(); drawChat(); (localStorage.getItem(CODE_KEY) ? (activeAiTab === "ask" ? askQ : $("#tab-" + activeAiTab)) : $("#askcode")).focus();
-  } else (innerWidth <= 700 ? $("#askopen") : $("#askbar")).focus();
+  } else $("#askbar").focus();
 }
-$("#askopen").addEventListener("click", () => askToggle(askPanel.hidden));
 $("#askbar").addEventListener("click", () => askToggle(askPanel.hidden));
 // Panel width: drag the left edge, use the - and + buttons, or the arrow keys on the edge; kept for the next visit.
 const WIDTH_KEY = "carryover-askw";
@@ -1231,6 +1228,7 @@ function updateDocContexts() {
 function showDoc(task, d, lang, ms) {
   const view = docViews[task];
   view.written = true;
+  docNode(task, "intro").hidden = true;
   docNode(task, "title").textContent = DOC[task][lang];
   docNode(task, "body").innerHTML = docHtml(d.answer || "", lang);
   docNode(task, "foot").textContent = "Written by " + (d.model === "Gemini" ? "Gemini" : "a free model on OpenRouter") + " in " + secs(ms || 0) +
@@ -1241,6 +1239,7 @@ function showDoc(task, d, lang, ms) {
 }
 function showDocError(task, lang, message, tried = []) {
   docViews[task].written = false;
+  docNode(task, "intro").hidden = false;
   docNode(task, "title").textContent = DOC[task][lang];
   docNode(task, "body").innerHTML = '<p class="err">' + escHtml(message) + "</p>" +
     (tried.length ? '<ul class="why">' + tried.map(reason => "<li>" + escHtml(reason) + "</li>").join("") + "</ul>" : "");
@@ -1259,6 +1258,7 @@ function resetDocument(task, s) {
   const view = docViews[task], panel = docPanel(task);
   view.token++; view.slug = s; view.written = false; view.busy = false;
   docNode(task, "write").hidden = false; docNode(task, "write").disabled = false; docNode(task, "write").textContent = "Write it";
+  docNode(task, "intro").hidden = false;
   docNode(task, "print").hidden = true; docNode(task, "copy-doc").hidden = true;
   docNode(task, "paper").hidden = true; docNode(task, "body").textContent = ""; docNode(task, "foot").textContent = "";
   docNode(task, "title").textContent = DOC[task][docLanguage];
@@ -1352,10 +1352,7 @@ window.addEventListener("afterprint", () => {
   document.body.classList.remove("docprint"); document.querySelectorAll(".docpanel").forEach(panel => panel.removeAttribute("data-print"));
 });
 fetch("api/ask").then(r => r.ok ? r.json() : {}).then(d => {
-  if (d.enabled) {
-    $("#askopen").hidden = false; $("#askbar").hidden = false;
-    document.body.classList.add("has-assistant");
-  }
+  if (d.enabled) $("#askbar").hidden = false;
 }).catch(() => {});
 state = fromSlug(location.hash.slice(1)) || fromSlug(MENU.case) || {mode:"roster", who:null, side:"defense", map:null, agents:true};
 if (!state.who) state.who = options()[0][0];

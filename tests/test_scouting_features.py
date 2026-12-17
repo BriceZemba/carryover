@@ -376,9 +376,9 @@ def test_coach_layout_has_persisted_howto_sticky_actions_and_phone_rules():
     assert 'class="reportbar"' in page and 'id="reportlabel"' in page
     assert 'id="copy">Copy link</button>' in page
     assert 'id="reportprint">Print or save PDF</button>' in page
-    assert 'id="askbar"' in page and 'id="askopen"' in page
+    assert 'id="askbar"' in page and 'id="askopen"' not in page
     assert ".reportbar { position:sticky; top:0;" in site.INDEX
     assert "frame.contentWindow.print()" in page
     assert "getBoundingClientRect().height" in page
-    assert "body.has-assistant { padding-bottom:84px; }" in site.INDEX
+    assert "body.has-assistant" not in site.INDEX
     assert ':root[data-theme="light"]' in page and ':root[data-theme="dark"]' in page
