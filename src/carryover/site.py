@@ -328,7 +328,8 @@ has just changed players, how far each habit can be trusted. Nothing to install:
   <dt>Coloured marker</dt><dd>One of the opponent's set-ups: casts of one ability within 3 m of each other. The ring around
   it is its spread. Colour is the utility family (trap or alarm, camera or device, wall or slow).</dd>
   <dt>Grey dashed ring</dt><dd>A league standard for the same agents that this opponent does not use.</dd>
-  <dt>Their own</dt><dd>Other teams rarely set this ability there: general preparation would miss it.</dd>
+  <dt>Their own</dt><dd>Other teams set this ability within 6 m of the spot in under 20% of their rounds with that agent (the
+  row shows the rate): general preparation would miss it.</dd>
   <dt>Standard</dt><dd>The opponent uses it, and so does the rest of the league.</dd>
   <dt>89% 34/38</dt><dd>Set in 34 of the 38 rounds played on that side with that agent.</dd>
   <dt>Buy phase, 0-20 s</dt><dd>When it is usually set, and the share of casts in that window.</dd>
@@ -345,7 +346,7 @@ has just changed players, how far each habit can be trusted. Nothing to install:
 <table>
   <tr><th>Criterion</th><th>Where to look</th></tr>
   <tr><td>Technological implementation</td><td>The code repository: a pipeline from the official GRID feeds to 1,261 reports,
-  126 tests (124 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog, which says what each tool did (Claude Code wrote most
+  133 tests (131 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog, which says what each tool did (Claude Code wrote most
   of the code before 16 December; Junie the tests and, since then, the code changes).</td></tr>
   <tr><td>Design</td><td>This site: one flow from the opponent to a printable brief, filters, full-screen map, light and dark
   themes, phone layout.</td></tr>
@@ -360,9 +361,9 @@ has just changed players, how far each habit can be trusted. Nothing to install:
 <ul>
   <li>857 series of official GRID data (VCT Americas 2025, Masters Toronto 2025, Game Changers 2025-2026); rounds per game
   match the official scores in 2,080 of 2,081 games.</li>
-  <li>A backtest on 35 teams reshuffled in 2026: with the agents of the roster's first match on the map, 83% of the set-ups
-  that only the players' own history showed were used again in its later matches on defense (62 of 75), 79% on attack
-  (48 of 61). Before any match, 47% and 45%, because players often switch agents after a move.</li>
+  <li>A backtest on 35 teams reshuffled in 2026: with the agents of the roster's first match on the map, 77% of the players'
+  "their own" set-ups were used again in its later matches on defense (37 of 48), 62% on attack (13 of 21). Before any
+  match, 40% and 20%, because players often switch agents after a move.</li>
   <li>The full method: <a href="method.html">How the numbers are made</a>.</li>
 </ul>
 
@@ -645,7 +646,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
     <li><b>Choose the opponent</b><span>A new roster is read from each player's past teams; an established team from its own
       matches. Search by team or player at the top.</span></li>
     <li><b>Read the map</b><span>Coloured markers are their set-ups. <span class="own">Their own</span> means other teams
-      rarely do it: that is what to prepare for. Grey rings are the league's usual set-ups.</span></li>
+      rarely do it (under 20% of their rounds, rate on the row): that is what to prepare for. Grey rings are the league's usual set-ups.</span></li>
     <li><b>Prepare the answer</b><span>Each set-up has a counter idea; the Operator part shows who holds it, the angles and
       the timing. Print the brief for the team.</span></li>
   </ol>
