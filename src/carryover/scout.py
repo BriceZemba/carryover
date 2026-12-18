@@ -478,8 +478,11 @@ def _lineup_vod_html(lineup: utility.Lineup) -> str:
 
 
 def _lineup_time(seconds: float) -> str:
-    when = "before the round" if seconds < 0 else "into the round"
-    return f"{utility.clock(abs(seconds))} {when}"
+    if abs(seconds) <= 2:
+        return "at the round start"
+    n = int(round(abs(seconds)))
+    duration = f"{n} s" if abs(seconds) < 60 else utility.clock(n)
+    return f"{duration} before the round starts" if seconds < 0 else f"{duration} into the round"
 
 
 def _named(players) -> list[str]:
@@ -487,9 +490,34 @@ def _named(players) -> list[str]:
     return [p for p in players if isinstance(p, str) and p]
 
 
+def _lineup_suffixes(lineups: list[utility.Lineup], map_name: str) -> list[str]:
+    """Disambiguate repeated lineup descriptions by locating later cast spots from the first."""
+    out = [""] * len(lineups)
+    positions = [tuple(float(c) for c in _uv(map_name, ln.x, ln.y)) for ln in lineups]
+    for i, lineup in enumerate(lineups):
+        identity = (lineup.ability, tuple(_named(lineup.players)), lineup.callout, lineup.toward)
+        for j, earlier in enumerate(lineups[:i]):
+            if identity != (earlier.ability, tuple(_named(earlier.players)), earlier.callout, earlier.toward):
+                continue
+            dx, dy = positions[i][0] - positions[j][0], positions[i][1] - positions[j][1]
+            distance = int(round(math.hypot(lineup.x - earlier.x, lineup.y - earlier.y) / 100))
+            if distance:
+                sectors = ("east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east")
+                direction = sectors[int((math.degrees(math.atan2(dy, dx)) + 22.5) // 45) % 8]
+                out[i] = f" · {distance} m {direction} of L{j + 1}"
+            break
+    return out
+
+
+def _side_near(near: str) -> str:
+    first, separator, second = near.partition(", toward ")
+    return f"{first}, {second} side" if separator else near
+
+
 def _lineup_rows(r: Report) -> str:
     out = []
     word = utility.SIDES[r.side]
+    suffixes = _lineup_suffixes(r.lineups, r.map_name)
     for n, lineup in enumerate(r.lineups, 1):
         fam = utility.LINEUP_FAMILIES.index(lineup.family)
         toward = f", toward {html.escape(lineup.toward)}" if lineup.toward else ""
@@ -500,7 +528,7 @@ def _lineup_rows(r: Report) -> str:
             f'<div class="what"><div class="ab">{html.escape(lineup.label)}'
             '<span class="tag lineup-tag">Lineup</span></div>'
             f'<div class="sub">{html.escape(lineup.agent.title())}{players} · from '
-            f'{html.escape(lineup.callout)}{toward}</div></div>'
+            f'{html.escape(lineup.callout)}{toward}{suffixes[n - 1]}</div></div>'
             f'<div class="share"><div class="bar"><span class="lf{fam}" '
             f'style="width:{min(lineup.share, 1) * 100:.0f}%"></span></div>'
             f'<div class="frac"><b>{lineup.share:.0%}</b> <span>{lineup.rounds}/{lineup.of_rounds}</span></div></div>'
@@ -563,7 +591,7 @@ def _rows(r: Report) -> str:
         who = "" if it.layer == "league" else " · " + " / ".join(s.players)
         league_here = (f" · league here: {it.league_rate:.0%}"
                        if it.layer != "league" and it.league_rate is not None else "")
-        toward = s.near.split(", ")[-1]
+        toward = _side_near(s.near).split(", ")[-1]
         num = (f'<span class="num ringed">{it.n}</span>' if it.layer == "league"
                else f'<span class="num f{FAMILIES.index(s.family)}">{it.n}</span>')
         counter = (f'<div class="counter"><b>{"What an opponent may try" if r.self_scout else "Counter idea"}:</b> '
@@ -637,19 +665,31 @@ def _op_positions(r: Report) -> np.ndarray:
     return np.array([[float(c) for c in _uv(r.map_name, a.x, a.y)] for a in r.op.angles])
 
 
-def _bands_text(bands: dict[str, float]) -> str:
+def _bands_text(bands: dict[str, float], kills: int | None = None) -> str:
     """'63% in 0-20 s · 25% in 20-40 s · 12% after 40 s' from a band dict; empty if there is none."""
     if not bands:
         return ""
+    if kills is not None and kills < utility.OP_PCT_KILLS:
+        return " · ".join(_band_parts(bands, kills))
     words = {"0-20 s": "in 0-20 s", "20-40 s": "in 20-40 s", "40 s+": "after 40 s"}
     return " \u00b7 ".join(f"{v:.0%} {words.get(k, k)}" for k, v in bands.items())
 
 
-def _bands_div(bands: dict[str, float]) -> str:
+def _band_parts(bands: dict[str, float], kills: int) -> list[str]:
+    if not bands:
+        return []
+    count_words = {"0-20 s": "in the first 20 s", "20-40 s": "between 20 and 40 s", "40 s+": "after 40 s"}
+    if kills < utility.OP_PCT_KILLS:
+        return [f"{int(round(frac * kills))} of {kills} kills {count_words.get(name, name)}"
+                for name, frac in bands.items()]
+    return [f"{frac:.0%} in {name}" if name != "40 s+" else f"{frac:.0%} after 40 s"
+            for name, frac in bands.items()]
+
+
+def _bands_div(bands: dict[str, float], kills: int) -> str:
     if not bands:
         return ""
-    words = {"0-20 s": "in 0-20 s", "20-40 s": "in 20-40 s", "40 s+": "after 40 s"}
-    parts = (f'<span class="bandpart">{v:.0%} {words.get(k, k)}</span>' for k, v in bands.items())
+    parts = (f'<span class="bandpart">{html.escape(part)}</span>' for part in _band_parts(bands, kills))
     return f'<div class="sub bands">{" · ".join(parts)}</div>'
 
 
@@ -661,9 +701,13 @@ def op_lead(op: utility.OpProfile | None) -> str:
     s = f"{hd['name']} holds the Operator in {hd['op_rounds']} of {hd['rounds']} rounds ({hd['op_rounds'] / hd['rounds']:.0%})"
     b = hd.get("bands") or {}
     if hd["kills"] >= utility.OP_MIN_KILLS and b:
-        s += (f"; {b.get('0-20 s', 0):.0%} of the kills come in the first 20 s of the round, "
-              f"{b.get('20-40 s', 0):.0%} between 20 and 40 s and {b.get('40 s+', 0):.0%} after 40 s")
-    mine = [a for a in op.angles if hd["name"] in a.players]
+        if hd["kills"] < utility.OP_PCT_KILLS:
+            parts = _band_parts(b, hd["kills"])
+            s += "; " + ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1]
+        else:
+            s += (f"; {b.get('0-20 s', 0):.0%} of the kills come in the first 20 s of the round, "
+                  f"{b.get('20-40 s', 0):.0%} between 20 and 40 s and {b.get('40 s+', 0):.0%} after 40 s")
+    mine = [a for a in op.angles if hd["name"] in a.players and a.kills >= utility.OP_LEAD_KILLS]
     if mine:
         a = mine[0]
         s += f". Most repeated angle: {_angle_name(a)}, {a.kills} kills in {a.rounds} rounds"
@@ -715,7 +759,7 @@ def _operator(r: Report, href: str, box) -> str:
         n = hd["kills"]
         opening = hd.get("opening", 0)
         t_med = hd.get("t_med", float("nan"))
-        bands = _bands_div(hd.get("bands") or {}) if n >= utility.OP_MIN_KILLS else ""
+        bands = _bands_div(hd.get("bands") or {}, n) if n >= utility.OP_MIN_KILLS else ""
         when = (f'<div>{n} {"kill" if n == 1 else "kills"} \u00b7 {opening} opening</div>'
                 f'<div class="sub">median {utility.clock(t_med)} into the round</div>'
                 + bands if n and t_med == t_med
@@ -732,7 +776,7 @@ def _operator(r: Report, href: str, box) -> str:
         f'<div class="sub">{html.escape(" / ".join(a.players))}</div></div>'
         f'<div class="when"><div>{a.kills} kills \u00b7 {a.rounds} rounds</div><div class="sub">'
         f'{a.opening} opening \u00b7 median {utility.clock(a.t_med)}</div>'
-        f'{_bands_div(a.bands)}</div></div>'
+        f'{_bands_div(a.bands, a.kills)}</div></div>'
         for k, a in enumerate(op.angles, 1)) or (
         f'<p class="sub empty-f">No angle repeats often enough to list (at least {utility.OP_ANGLE_KILLS} kills from one '
         'place into another, in 2 or more rounds).</p>')
@@ -1126,7 +1170,7 @@ def facts(r: Report) -> dict:
                  f"{s.rounds} of {s.of_rounds} {word} rounds with {s.agent.title()} ({s.share:.0%}), "
                  f"by {' / '.join(s.players)}")
         league_here = f"; league here {it.league_rate:.0%}" if it.layer != "league" and it.league_rate is not None else ""
-        line = (f"[{it.n}] {s.label} ({s.agent.title()}), {TAG_WORDS[it.layer]}{league_here}; at {s.near}; {whose}; "
+        line = (f"[{it.n}] {s.label} ({s.agent.title()}), {TAG_WORDS[it.layer]}{league_here}; at {_side_near(s.near)}; {whose}; "
                 f"set {band} ({frac:.0%} of casts); {s.series} series.")
         if it.layer != "league":
             line += (f" {'What an opponent may try' if r.self_scout else 'Counter idea'} (a suggestion, not a tested "
@@ -1139,10 +1183,11 @@ def facts(r: Report) -> dict:
                 line += " By composition: " + "; ".join(
                     f"{', '.join(x.title() for x in k.split('|'))}: {a} of {b} rounds" for k, (a, b) in s.by_comp.items()) + "."
         lines.append(line)
+    lineup_suffixes = _lineup_suffixes(r.lineups, r.map_name)
     for n, lineup in enumerate(r.lineups, 1):
         toward = f", toward {lineup.toward}" if lineup.toward else ""
         line = (f"[L{n}] Lineup: {lineup.label} ({lineup.agent.title()}), by {' / '.join(_named(lineup.players)) or 'unnamed players'}; "
-                f"from {lineup.callout}{toward}; {lineup.rounds} of {lineup.of_rounds} {word} rounds "
+                f"from {lineup.callout}{toward}{lineup_suffixes[n - 1]}; {lineup.rounds} of {lineup.of_rounds} {word} rounds "
                 f"({lineup.share:.0%}); median {_lineup_time(lineup.t_med)}; {lineup.series} series.")
         if lineup.vod:
             line += " Rounds to check on VOD: " + "; ".join(_vod_text(v) for v in lineup.vod) + "."
@@ -1158,14 +1203,14 @@ def facts(r: Report) -> dict:
             n, t_med = hd["kills"], hd.get("t_med", float("nan"))
             kills = (f"{n} kills, {hd.get('opening', 0)} opening kills, median {utility.clock(t_med)} into the round"
                      if n and t_med == t_med else "no kills with it")
-            bands = _bands_text(hd.get("bands") or {}) if n >= utility.OP_MIN_KILLS else ""
+            bands = _bands_text(hd.get("bands") or {}, n) if n >= utility.OP_MIN_KILLS else ""
             lines.append(f"[Op] {hd['name']} ({', '.join(a.title() for a in hd['agents'])}): Operator in {hd['op_rounds']} "
                          f"of {hd['rounds']} rounds ({hd['op_rounds'] / hd['rounds']:.0%}); {kills}"
                          + (f"; kills by time: {bands}" if bands else "") + ".")
         for k, a in enumerate(op.angles, 1):
             lines.append(f"[A{k}] Operator angle {_angle_name(a)}: {a.kills} kills in {a.rounds} rounds, {a.opening} "
                          f"opening, median {utility.clock(a.t_med)}"
-                         + (f"; kills by time: {_bands_text(a.bands)}" if a.bands else "")
+                         + (f"; kills by time: {_bands_text(a.bands, a.kills)}" if a.bands else "")
                          + f"; by {' / '.join(a.players)}.")
     if r.check:
         lines += [f"{r.check['title']}: {v} {t}. {x}" for v, t, x in r.check["cards"]]
@@ -1318,7 +1363,8 @@ def method_notes(word: str = "defense or attack") -> list[str]:
     ]
 
 
-def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender") -> tuple[str, str]:
+def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender",
+          agent_series: dict[str, int] | None = None) -> tuple[str, str]:
     """The one thing to prepare for, then why it matters: is it their own habit or the league's."""
     mine = [it for it in items if it.layer != "league"]
     if not mine:
@@ -1326,12 +1372,16 @@ def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender"
     # Rank by the lower end of the 95% interval of the share, so 3 of 5 rounds does not outrank 30 of 40.
     def rank(it: Item):
         return evaluate.wilson(it.spot.rounds, it.spot.of_rounds)[0], it.spot.rounds
-    top = max(mine, key=rank)
+    evidenced = ([it for it in mine if agent_series.get(it.spot.agent, 0) >= THIN_SERIES]
+                 if agent_series is not None else [])
+    top = max(evidenced or mine, key=rank)
     s = top.spot
     band, frac = s.timing
     word = utility.SIDES[side]
+    thin = (f" ({agent_series.get(s.agent, 0)} series, thin evidence)"
+            if agent_series is not None and agent_series.get(s.agent, 0) < THIN_SERIES else "")
     lead = (f"Expect {s.agent.title()}'s {s.label} at {s.callout}: {subject} set it in {s.rounds} of {s.of_rounds} "
-            f"{word} rounds with {s.agent.title()} on {map_name.title()}, {frac:.0%} of casts {PHRASE[band]}.")
+            f"{word} rounds with {s.agent.title()} on {map_name.title()}{thin}, {frac:.0%} of casts {PHRASE[band]}.")
     own = [it for it in mine if it.layer == "own"]
     count = f"{len(own)} of their {len(mine)} set-ups are their own." if len(mine) > 1 else ""
     if top.layer == "own":
@@ -1368,8 +1418,9 @@ def team_report(team: str, map_name: str, before: str | None = None, after: str 
     league, league_casts, league_pr = _league_layer(
         map_name, {s.agent for s in own}, before, exclude_team=team_id, side=side)
     items = _items(own, league, league_casts, league_pr)
+    agent_stats = _agents(pr, own)
     name = teams[team_id]
-    lead, note = _lead(name, map_name, items, side)
+    lead, note = _lead(name, map_name, items, side, {a["agent"]: a["series"] for a in agent_stats})
     if self_scout and lead:
         lead = "Opponents can expect " + lead[len("Expect "):] if lead.startswith("Expect ") else lead
         note = ("Self-scouting: this is what an opponent's analyst reads from our matches. The higher the share, the "
@@ -1378,7 +1429,7 @@ def team_report(team: str, map_name: str, before: str | None = None, after: str 
     return Report(
         kicker="Self-scouting" if self_scout else "Opponent scouting", title=name, self_scout=self_scout,
         subtitle=f"{map_name.title()}, {word} side. Placeable utility, repeated lineups and Operator {period}, {_span(pr)}.",
-        map_name=map_name, items=items, agents=_agents(pr, own), side=side,
+        map_name=map_name, items=items, agents=agent_stats, side=side,
         lineups=own_lineups,
         op=utility.operator_profile(pr, map_name, side, _league_rounds(map_name, side, before)),
         kpis=[(str(_rounds(pr)), f"{word.title()} rounds", f"{pr.series_id.nunique()} series"),
@@ -1408,14 +1459,15 @@ def roster_report(players: list[str], map_name: str, before: str, check_team: st
     teams = utility.team_names()
     came_from = pr.groupby("team_id").series_id.nunique().sort_values(ascending=False)
     roster = ", ".join(str(pn.get(i, i)) for i in ids)
-    lead, note = _lead("these players", map_name, items, side)
+    agent_stats = _agents(pr, own)
+    lead, note = _lead("these players", map_name, items, side, {a["agent"]: a["series"] for a in agent_stats})
     n_own = sum(it.layer == "own" for it in items)
     report = Report(
         kicker="New roster scouting", title=roster,
         subtitle=(f"{map_name.title()}, {word} side. Built only from each player's history before {_fmt(before)}, "
                   "on their previous teams."
                   + (f" Agents set to {', '.join(x.title() for x in agents)}." if agents else "")),
-        map_name=map_name, items=items, agents=_agents(pr, own), side=side,
+        map_name=map_name, items=items, agents=agent_stats, side=side,
         lineups=own_lineups,
         op=utility.operator_profile(pr, map_name, side, _league_rounds(map_name, side, before)),
         kpis=[(str(_rounds(pr)), f"{word.title()} rounds on record", f"{pr.series_id.nunique()} series"),

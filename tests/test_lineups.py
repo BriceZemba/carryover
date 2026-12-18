@@ -111,8 +111,8 @@ def test_lineup_round_threshold_counts_distinct_rounds(monkeypatch):
 
 
 def test_lineup_time_preserves_pre_round_median():
-    assert scout._lineup_time(-8) == "0:08 before the round"
-    assert scout._lineup_time(8) == "0:08 into the round"
+    assert scout._lineup_time(-8) == "8 s before the round starts"
+    assert scout._lineup_time(8) == "8 s into the round"
 
 
 def test_shown_lineups_enforces_quarter_share_and_eight_item_cap():

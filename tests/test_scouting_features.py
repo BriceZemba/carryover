@@ -100,7 +100,7 @@ def test_op_lead_summarizes_holder_bands_and_most_repeated_angle():
         players=["Holder"], x=100, y=0, vx=900, vy=0,
     )
     profile = utility.OpProfile(
-        holders=[{"name": "Holder", "op_rounds": 4, "rounds": 8, "kills": utility.OP_MIN_KILLS,
+        holders=[{"name": "Holder", "op_rounds": 4, "rounds": 8, "kills": utility.OP_PCT_KILLS,
                   "bands": {"0-20 s": 0.5, "20-40 s": 0.25, "40 s+": 0.25}}],
         spots=[], league_share=0.2, rounds=8, angles=[angle],
     )
@@ -332,12 +332,13 @@ def test_operator_bands_are_unbroken_html_parts_without_changing_text(monkeypatc
     _patch_render(monkeypatch)
     bands = {"0-20 s": 0.5, "20-40 s": 0.25, "40 s+": 0.25}
     angle = utility.OpAngle(
-        frm="A Sewer", to="A Lobby", kills=4, rounds=2, opening=1, t_med=8,
+        frm="A Sewer", to="A Lobby", kills=utility.OP_PCT_KILLS, rounds=2, opening=1, t_med=8,
         players=["Holder"], x=10, y=20, vx=80, vy=20, bands=bands,
     )
     report = _report()
     report.op = utility.OpProfile(
-        holders=[{"name": "Holder", "agents": ["jett"], "op_rounds": 4, "rounds": 8, "kills": 4,
+        holders=[{"name": "Holder", "agents": ["jett"], "op_rounds": 4, "rounds": 8,
+                  "kills": utility.OP_PCT_KILLS,
                   "opening": 1, "t_med": 8, "bands": bands}],
         spots=[], league_share=0.2, rounds=20, angles=[angle],
     )

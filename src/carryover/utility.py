@@ -451,6 +451,8 @@ OP_RADIUS = 400          # 4 m: Operator kill positions closer than this form on
 OP_MIN_KILLS = 3         # kills (in at least 2 rounds) before a position is listed
 OP_MIN_HOLDS = 2         # rounds with an Operator before a player is listed as holding it
 OP_ANGLE_KILLS = 2       # kills (in 2 or more rounds) from one named location into another before an angle is listed
+OP_LEAD_KILLS = 4        # kills before an angle is named in the Operator headline
+OP_PCT_KILLS = 10        # kills before timing bands are shown as percentages rather than counts
 OP_BANDS = [(-1e9, 20, "0-20 s"), (20, 40, "20-40 s"), (40, 1e9, "40 s+")]
 
 
