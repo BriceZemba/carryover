@@ -5,10 +5,10 @@ map where that team then played at least MIN_ROUNDS rounds on the side tested (d
   report   built from the five players' own history before the team's first match together
   league   built the same way from every team in the league before that date (what you get
            without scouting the players), for the same agents
-  actual   the team's own spots after that date
+  actual   the team's own spots in matches after its first match on each map
 
-recall     share of the team's main spots (shown in the report: top PER_AGENT per agent) that a report had
-precision  share of a report's spots, for the agents the team played, that the team then used
+recall     share of the team's later main spots (shown in the report: top PER_AGENT per agent) that a report had
+precision  share of a report's spots, for the agents from the first match on that map, that the team later used
 
 Writes aggregates to eval/report_backtest.md.  Usage:  python -m carryover.backtest
 """
@@ -55,6 +55,23 @@ def _restrict(spots, agents):
     return [s for s in spots if s.agent in agents]
 
 
+def first_series(rounds: pd.DataFrame) -> tuple[str | None, list[str]]:
+    """Return the earliest series and its agents, matching the coach page's first-match restriction."""
+    if rounds.empty:
+        return None, []
+    first = rounds.sort_values("date").series_id.iloc[0]
+    agents = sorted(rounds.loc[rounds.series_id == first, "agent"].unique())
+    return first, agents
+
+
+def _after_first(casts: pd.DataFrame, rounds: pd.DataFrame, first: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Remove the first match from evaluation inputs while preserving cast context metadata."""
+    later_casts = casts.loc[casts.series_id != first].copy()
+    later_casts.attrs.update(casts.attrs)
+    later_rounds = rounds.loc[rounds.series_id != first].copy()
+    return later_casts, later_rounds
+
+
 def bt_path(side: str):
     name = "report_backtest" if side == "defender" else "report_backtest_attack"
     return config.CACHE_DIR / habits.DERIVED / f"{name}.parquet"
@@ -67,22 +84,27 @@ def run(side: str = "defender") -> pd.DataFrame:
         mine = pr[(pr.team_id == c["team_id"]) & (pr.side == side)]
         for map_name in mine["map"].unique():
             a_casts, a_pr = utility.scope(map_name, team_id=c["team_id"], after=c["start"], side=side)
+            first, first_agents = first_series(a_pr)
+            if first is None:
+                continue
+            a_casts, a_pr = _after_first(a_casts, a_pr, first)
             n = len(a_pr[["series_id", "game_id", "round"]].drop_duplicates())
             if n < MIN_ROUNDS or a_casts.empty:
                 continue
             actual = utility.spots(a_casts, a_pr, min_rounds=2)
-            agents = {s.agent for s in actual}
-            if not agents:
+            agents = set(first_agents)
+            if not agents or not actual:
                 continue
             p_casts, p_pr = utility.scope(map_name, players=c["players"], before=c["start"], side=side)
-            # (b) per-agent analysis: both reports for the agents the team then played (known only afterwards)
+            # (b) per-agent analysis: use the agents from the roster's first match on this map;
+            # evaluate both reports against its later matches only.
             P_all = shown(utility.spots(p_casts, p_pr)) if len(p_casts) else []
             P = _restrict(P_all, agents)
             L = _league(map_name, agents, c["start"], exclude_players=c["players"], side=side)
             A = shown(actual)
             hit = lambda x, pool: any(_same(x, y) for y in pool)  # noqa: E731
-            # (a) the report exactly as a coach would see it before the first match: the players' set-ups on
-            # every agent they played, plus the league standards for those agents; no hindsight
+            # (a) the report exactly as a coach would see it before the first match, evaluated on those same
+            # later matches: the players' set-ups on every agent they played, plus the league standards.
             LX = _league(map_name, {x.agent for x in P_all}, c["start"], exclude_players=c["players"], side=side) if P_all else []
             X = P_all + [x for x in LX if not hit(x, P_all)]
             x_own = [x for x in P_all if not hit(x, LX)]
@@ -126,10 +148,10 @@ def _section(df: pd.DataFrame, side: str) -> list[str]:
         f"## {word.title()}",
         "",
         f"Cases: {len(df)} team-maps from {df.team_id.nunique()} teams that took in 2 or more new players in 2026 "
-        f"(held out from all tuning), each with at least {MIN_ROUNDS} {word} rounds on that map afterwards. "
+        f"(held out from all tuning), each with at least {MIN_ROUNDS} {word} rounds on that map after its first match. "
         f"In {(df.history_rounds == 0).sum()} of them the players had no {word} rounds on that map before the change.",
         "",
-        f"Main spots: the team's {word} set-up spots after the change (top 4 per agent, used in at least 15% of rounds). "
+        f"Main spots: the team's {word} set-up spots after its first match on that map (top 4 per agent, used in at least 15% of rounds). "
         "A spot counts as predicted when a report showed the same ability within 6 m. A shown spot counts as used when "
         f"the team then cast the same ability within 6 m in at least 2 {word} rounds. League standards are built from "
         "every other player in the league before the change (the five players excluded), as in the report. "
@@ -146,10 +168,10 @@ def _section(df: pd.DataFrame, side: str) -> list[str]:
         f"| Report spots the team then used | {rate(s.x_used, s.x_n)} |",
         f"| 'Their own' spots (no league standard within 6 m) the team then used | {rate(s.x_own_used, s.x_own_n)} |",
         "",
-        "### Per agent: once the team's agents are known",
+        "### Per agent: agents from the first match, evaluated on later matches",
         "",
-        "Both reports restricted to the agents the team then played, as a coach can do after seeing one match. "
-        "Player report: the five players' own history, any team.",
+        "Both reports are restricted to the agents the roster played in its first match on that map; they are "
+        "evaluated on its later matches. Player report: the five players' own history, any team.",
         "",
         "| Question | Answer |",
         "|---|---|",
