@@ -54,13 +54,14 @@ A first version used only that hit rate. It hid that, for H3, the league's most 
 
 ## Backtest of the scouting report
 
-For every team that took in 2 or more new players in the same month of 2026, and every map where it then played at least 20 rounds on the side tested (run once on defense and once on attack, same method):
+For every team that took in 2 or more new players in the same month of 2026, and every map where it then played at least 20 rounds on the side tested after its first match there (run once on defense and once on attack, same method; 35 teams on defense, 34 on attack). Everything is scored only on the matches after the roster's first match on the map:
 
-- **Actual**: the team's own set-up spots after that date. A shown spot counts as used when the team cast the same ability within 6 m in at least 2 rounds on that side; the team's main spots are its top 4 per agent used in at least 15% of rounds.
+- **Actual**: the team's own set-up spots in the matches after its first match on the map. A shown spot counts as used when the team cast the same ability within 6 m in at least 2 rounds on that side; the team's main spots are its top 4 per agent used in at least 15% of rounds.
 - **The report as a coach sees it before the first match**: the five players' set-ups on every agent they played before that date, on any team, plus the league standards for those agents built from every other player. Nothing uses what the team did afterwards.
-- **Per agent, once the team's agents are known**: the player report and the league report restricted to the agents the team then played, to separate "wrong agent" from "wrong place".
+- **With the agents of the first match**: the player report and the league report restricted to the agents the roster played in its first match on that map, as the report's switch does, to separate "wrong agent" from "wrong place". The first match itself is not scored.
+- **Lineups**: the lineups the players' history shows (thrown utility cast within 3 m with aim directions within 20 degrees), with the first-match agents; a lineup counts as used when the team threw the same ability within 3 m and 20 degrees in at least 2 later rounds.
 
-A spot counts as predicted when a report shows the same ability within 6 m. Reported: the share of the team's main spots each report showed, the share of shown spots the team then used, and how often the "their own" spots (no league standard within 6 m) were used.
+A spot counts as predicted when a report shows the same ability within 6 m. Reported: the share of the team's main spots each report showed, the share of shown spots the team then used, and how often the "their own" spots were used. A spot is "their own" when no shown league standard of the same ability is within 6 m and other players used the ability within 6 m in under 20% of their rounds with that agent, measured on matches before the change date.
 
 ## Guards the product shows
 

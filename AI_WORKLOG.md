@@ -1,6 +1,6 @@
 # AI workflow log
 
-Raw material for the "Best AI-Powered Workflow Story" bonus. One row per task handed to an AI agent. Write it the same day; numbers only if measured.
+One row per task handed to an AI agent, written the same day; numbers only where they were measured.
 
 Tools: PyCharm (All Products Pack) for editing, running, tests and git; JetBrains Air with Junie (JetBrains AI Ultimate, 35 credits a month; the Junie tasks below left the display at 35/35) for scoped tasks; Claude Code (desktop app) for most of the build. Each row says which one did the work.
 
@@ -49,9 +49,6 @@ Tools: PyCharm (All Products Pack) for editing, running, tests and git; JetBrain
 | 2026-12-18 | Junie in PyCharm (Air) | "Their own" made to mean rare in the league, from a task written by Claude after it measured, on all 1,058 own set-ups in team reports, that a third were used at the same spot by other teams in 20% or more of their rounds (the headline Cyber Cage at 30%): a set-up is their own only if no shown standard is within 6 m and the league rate at the spot is under 20%; the rate is shown on every row, in the tag's tooltip, the headline and the assistant's facts; the backtest uses the same rule. 7 tests. 48 min 26 s | `src/carryover/utility.py`, `src/carryover/scout.py`, `src/carryover/backtest.py`, `tests/test_own_rule.py`, `tests/test_backtest_first_match.py`, `tests/test_scouting_features.py` | Kept. Reviewed by Claude: the rule, its tests and three rebuilt reports checked; figures fall to 77% (37 of 48) on defense and 62% (13 of 21) on attack with the first-match agents, 40% (50 of 124) and 20% (15 of 74) before any match; texts and judges page updated by Claude |
 | 2026-12-18 | Junie in PyCharm (Air) | Labels made to say what they measure, from a task written by Claude after a read-only audit of every label on all cached reports (38% of headlines rested on an agent with fewer than 3 series without saying so; 55% of the Operator angles named in a headline rested on 2 kills; timing percentages from 3 or 4 kills; 37% of lineups printed "Median 0:00"; "toward" meant a side for set-ups and an aim for lineups; 14 reports with look-alike lineup rows): the headline prefers an agent with 3 or more series and says "thin evidence" otherwise; an angle needs 4 kills to be named in the headline; under 10 kills, counts instead of percentages; lineup times in words; "C Site, C Cubby side"; look-alike lineups located from the first ("4 m west of L2"). 11 tests. 18 min 1 s | `src/carryover/scout.py`, `src/carryover/utility.py`, `tests/test_label_wording.py`, `tests/test_lineups.py`, `tests/test_scouting_features.py` | Kept. Reviewed by Claude, who fixed two misses (the map tooltips still said "toward"; "1 of their 5 set-ups are") in commit 10b259f; all reports recomputed with tasks C and D together |
 
-## Screenshots and recordings to capture as we go
+## Screenshots
 
-- [ ] Air agent widget with Junie and Claude Code both available
-- [ ] A Junie session diff reviewed in the IDE before accepting
-- [ ] The compliance check catching a data file
-- [x] PyCharm run configurations (Build cache, Tests, Check no data), shared in `.idea/runConfigurations/`
+- PyCharm run configurations (Build cache, Tests, Check no data), shared in `.idea/runConfigurations/`
