@@ -129,17 +129,17 @@ Public repositories for this hackathon, searched on 12 and 13 December 2026 (abo
 
 ```mermaid
 flowchart LR
-  A[GRID feeds and ability supplement] --> B[Cache: Parquet per series]
-  B --> C[Team changes: 233 moves]
-  B --> D[Set-ups and Operator profile]
-  C --> E[Held-out evaluation and roster backtest]
-  D --> F[Report per opponent, map and side]
+  A["GRID feeds and ability supplement"] --> B["Cache, Parquet per series"]
+  B --> C["Team changes, 233 moves"]
+  B --> D["Set-ups and Operator profile"]
+  C --> E["Held-out evaluation and roster backtest"]
+  D --> F["Report per opponent, map and side"]
   E --> F
-  F --> G[Static site: 1,261 reports]
-  G --> H[check_site guard, then hosting]
+  F --> G["Static site, 1261 reports"]
+  G --> H["Site check, then hosting"]
 ```
 
-In numbers: 857 series cached and checked against the official scores (2,080 of 2,081 games), 820 players on 160 teams, 233 team changes, a held-out evaluation on 2026 moves, a backtest on 40 reshuffled rosters on each side, 1,261 reports built by one command (`python -m carryover.site --workers 2`, about 36 minutes from scratch on a 3.8 GB RAM laptop; computed reports are kept, so a change of layout re-renders the whole site without recomputing), about 4,200 lines of Python, 117 tests, and two guards against data leaks (`tools/check_no_data.py` fails the CI run if a data file is tracked; `tools/check_site.py` must pass before each deploy of the hosted site).
+In numbers: 857 series cached and checked against the official scores (2,080 of 2,081 games), 820 players on 160 teams, 233 team changes, a held-out evaluation on 2026 moves, a backtest on 35 reshuffled teams on each side, 1,261 reports built by one command (`python -m carryover.site --workers 2`, about 36 minutes from scratch on a 3.8 GB RAM laptop; computed reports are kept, so a change of layout re-renders the whole site without recomputing), about 4,200 lines of Python, 117 tests, and two guards against data leaks (`tools/check_no_data.py` fails the CI run if a data file is tracked; `tools/check_site.py` must pass before each deploy of the hosted site).
 
 1. **Cache** (`carryover.cache`): reads the official GRID feeds and the ability supplement into per-series Parquet tables (rounds, player state at the end of the buy phase, ability casts with the caster's position, damage, kills). Rolled-back games, voided rounds and replayed rounds are handled. Rounds per game match the official scores in 2,080 of 2,081 games (`python tools/validate_cache.py`).
 2. **Positions at the event only**: measured against the supplement's 5 Hz positions, a position read at the moment of an event is off by under 1 m at the median, while a position carried over from an earlier event degrades quickly (median 0.8 m and 90th percentile 3.8 m at the event, against 4.7 m at the median once the last event is 1-2 s old; `python tools/position_accuracy.py`, [eval/position_accuracy.md](eval/position_accuracy.md)).
