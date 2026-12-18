@@ -72,6 +72,9 @@ def _configure_run(monkeypatch, tmp_path, first_rounds, later_rounds):
 
     league_agents = []
     monkeypatch.setattr(utility, "spots", fake_spots)
+    monkeypatch.setattr(utility, "thrown_scope", lambda map_name, rounds, side: pd.DataFrame())
+    monkeypatch.setattr(utility, "lineups", lambda *args, **kwargs: [])
+    monkeypatch.setattr(utility, "shown_lineups", lambda lineups: lineups)
     monkeypatch.setattr(backtest, "shown", lambda spots: spots)
 
     def fake_league(map_name, agents, *args, **kwargs):
@@ -128,3 +131,33 @@ def test_run_min_round_threshold_excludes_first_match_rounds(monkeypatch, tmp_pa
 
     assert result.empty
     assert spot_inputs == []
+
+
+def test_run_measures_history_lineups_against_later_rounds_and_first_match_agents(monkeypatch, tmp_path):
+    _configure_run(monkeypatch, tmp_path, [1, 2], [3, 4])
+    monkeypatch.setattr(backtest, "MIN_ROUNDS", 2)
+    calls = []
+
+    def lineup(agent, ability, x, angle):
+        return utility.Lineup(agent, ability, x, 500, angle, 3, 10, 8, "Test", "", [agent], 1)
+
+    history = [lineup("jett", "cloudburst", 1000, 0), lineup("raze", "paint-shells", 2000, 0)]
+    later = [lineup("jett", "cloudburst", 1250, 10)]
+
+    def fake_thrown_scope(map_name, rounds, side):
+        period = "history" if set(rounds.series_id) == {"history"} else "later"
+        return pd.DataFrame({"period": [period]})
+
+    def fake_lineups(casts, rounds, min_rounds=utility.MIN_SPOT_ROUNDS):
+        period = casts.period.iloc[0]
+        calls.append((period, min_rounds, set(rounds.series_id)))
+        return history if period == "history" else later
+
+    monkeypatch.setattr(utility, "thrown_scope", fake_thrown_scope)
+    monkeypatch.setattr(utility, "lineups", fake_lineups)
+
+    result = backtest.run("defender")
+
+    assert result.loc[0, "lineup_n"] == 1
+    assert result.loc[0, "lineup_used"] == 1
+    assert ("later", 2, {"later"}) in calls

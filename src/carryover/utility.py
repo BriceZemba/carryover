@@ -19,7 +19,7 @@ import pandas as pd
 from . import config, habits, maps
 
 # Utility placed at or near the caster, so the caster's position (all GRID records) is where it sits.
-# Left out on purpose: utility thrown or sent far from the caster (Viper's Poison Cloud, Deadlock's GravNet,
+# Left out on purpose: utility thrown or sent far from the caster (Deadlock's GravNet,
 # Sage's Slow Orb, Astra's stars placed from Astral Form) and Vyse's Arc Rose (its pick-ups show up as late
 # casts in spawn). Showing those at the caster's position would point a coach at the wrong place.
 PLACEABLE = {
@@ -32,6 +32,37 @@ PLACEABLE = {
     "sage": ("barrier-orb",),
     "viper": ("toxic-screen",),
 }
+# Abilities aimed along the caster's view direction. These are shown as a cast spot and an arrow, never a landing.
+THROWN = {
+    "omen": ("dark-cover", "paranoia"),
+    "viper": ("poison-cloud", "snake-bite"),
+    "jett": ("cloudburst",),
+    "breach": ("flashpoint", "fault-line", "aftershock"),
+    "sova": ("recon-bolt", "shock-bolt"),
+    "fade": ("haunt", "seize"),
+    "kay/o": ("flash-drive", "frag-ment", "zero-point"),
+    "skye": ("guiding-light",),
+    "phoenix": ("curveball", "hot-hands"),
+    "yoru": ("blindside",),
+    "brimstone": ("incendiary",),
+    "raze": ("paint-shells", "boom-bot"),
+    "gekko": ("dizzy",),
+}
+THROWN_FAMILY = {
+    **dict.fromkeys(("dark-cover", "poison-cloud", "cloudburst"), "Smoke or wall"),
+    **dict.fromkeys(("paranoia", "flashpoint", "fault-line", "guiding-light", "curveball", "blindside",
+                     "flash-drive", "dizzy"), "Flash or stun"),
+    **dict.fromkeys(("snake-bite", "aftershock", "shock-bolt", "seize", "frag-ment", "hot-hands",
+                     "incendiary", "paint-shells", "boom-bot"), "Damage"),
+    **dict.fromkeys(("recon-bolt", "haunt", "zero-point"), "Recon"),
+}
+LINEUP_FAMILIES = ("Smoke or wall", "Flash or stun", "Damage", "Recon")
+LINEUP_ANGLE = 20
+LINEUP_T = (-40, 25)
+LINEUP_MIN_SHARE = 0.25
+LINEUP_MAX = 8
+TOWARD_MAX = 3000     # game units (30 m)
+ARROW_LEN = 600       # game units (6 m)
 # Three families, so the map needs only three colours (identity is also carried by numbered spots).
 FAMILY = {
     **dict.fromkeys(("trapwire", "alarmbot", "razorvine", "trademark", "sonic-sensor", "crosscut", "nanoswarm"),
@@ -102,7 +133,7 @@ def _vod(r: pd.DataFrame, top: int = 4) -> list[dict]:
         if game_id not in gm.index:
             continue
         m = gm.loc[game_id]
-        team = str(g.own_team.iloc[0]) if "own_team" in g else ""
+        team = str(g.own_team.iloc[0]) if "own_team" in g else str(g.team_id.iloc[0]) if "team_id" in g else ""
         vs = m.team2_name if str(m.team1_id) == team else m.team1_name
         out.append({"date": m.date, "map_no": int(m.game_number), "vs": str(vs),
                     "rounds": sorted(int(x) for x in g["round"].unique())})
@@ -140,6 +171,140 @@ def side_casts(map_name: str, side: str = "defender") -> pd.DataFrame:
         """
         habits._con().sql(q).df().to_parquet(path, index=False)
     return pd.read_parquet(path)
+
+
+def thrown_casts(map_name: str, side: str = "defender") -> pd.DataFrame:
+    """Every cast of an aimed/thrown ability on one side and map, including the caster's view direction."""
+    tag = hashlib.sha1(repr(sorted(THROWN.items())).encode()).hexdigest()[:8]
+    path = habits._derived_path(f"{SIDES[side]}_thrown_casts_{map_name}_{tag}")
+    if not path.exists():
+        pairs = ", ".join(f"('{agent}', '{ability}')" for agent, abilities in THROWN.items() for ability in abilities)
+        q = f"""
+        select pr.series_id, pr.game_id, pr.round, pr.player_id, pr.team_id, pr.agent,
+               c.ability, c.t, c.x, c.y, c.view_x, c.view_y
+          from {habits._src('casts')} c
+          join read_parquet('{habits._derived_path('player_rounds').as_posix()}') pr
+               using (series_id, game_id, round, player_id)
+         where pr.map = '{map_name}' and pr.side = '{side}' and c.quality = 'ok'
+           and (pr.agent, c.ability) in (select * from (values {pairs}))
+        """
+        habits._con().sql(q).df().to_parquet(path, index=False)
+    return pd.read_parquet(path)
+
+
+def thrown_scope(map_name: str, rounds: pd.DataFrame, side: str = "defender") -> pd.DataFrame:
+    """Filter thrown casts to the already-scoped player-rounds and preserve map context for aggregation."""
+    keys = ["series_id", "game_id", "round", "player_id"]
+    casts = thrown_casts(map_name, side).merge(rounds[keys], on=keys)
+    casts.attrs.update(map=map_name, side=side)
+    return casts
+
+
+@dataclass
+class Lineup:
+    agent: str
+    ability: str
+    x: float
+    y: float
+    angle: float
+    rounds: int
+    of_rounds: int
+    t_med: float
+    callout: str
+    toward: str
+    players: list[str]
+    series: int
+    vod: list[dict] = field(default_factory=list)
+    points: np.ndarray = field(default_factory=lambda: np.empty((0, 2)), repr=False)
+
+    @property
+    def family(self) -> str:
+        return THROWN_FAMILY[self.ability]
+
+    @property
+    def label(self) -> str:
+        return self.ability.replace("-", " ").title()
+
+    @property
+    def share(self) -> float:
+        return self.rounds / self.of_rounds if self.of_rounds else 0.0
+
+
+def angle_diff(a: float, b: float) -> float:
+    """Smallest absolute difference between two directions in degrees."""
+    return abs((a - b + 180) % 360 - 180)
+
+
+def aim_toward(map_name: str, x: float, y: float, angle: float) -> str:
+    """Return the first callout the view ray enters, up to 30 m from the cast spot."""
+    start = maps.callout(map_name, x, y)
+    radians = np.radians(angle)
+    dx, dy = float(np.cos(radians)), float(np.sin(radians))
+    for distance in range(50, TOWARD_MAX + 1, 50):
+        name = maps.callout(map_name, x + dx * distance, y + dy * distance)
+        if name and name != start:
+            return name
+    return ""
+
+
+def lineups(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPOT_ROUNDS) -> list[Lineup]:
+    """Aggregate repeated thrown casts by agent, ability, cast location and aim direction."""
+    columns = {"agent", "ability", "series_id", "game_id", "round", "player_id", "x", "y", "view_x", "view_y", "t"}
+    if casts.empty or not columns.issubset(casts.columns) or rounds.empty:
+        return []
+
+    from sklearn.cluster import DBSCAN
+
+    map_name = casts.attrs["map"]
+    keys = ["series_id", "game_id", "round"]
+    allowed = {(agent, ability) for agent, abilities in THROWN.items() for ability in abilities}
+    valid = casts[pd.MultiIndex.from_frame(casts[["agent", "ability"]]).isin(allowed)].copy()
+    for col in ("x", "y", "view_x", "view_y", "t"):
+        valid[col] = pd.to_numeric(valid[col], errors="coerce")
+    valid = valid.dropna(subset=[*keys, "x", "y", "view_x", "view_y", "t"])
+    valid = valid[valid.t.between(*LINEUP_T)]
+    norm = np.hypot(valid.view_x, valid.view_y)
+    valid = valid[norm > 0].copy()
+    if valid.empty:
+        return []
+    valid["angle_rad"] = np.arctan2(valid.view_y, valid.view_x)
+
+    agent_rounds = (rounds.drop_duplicates([*keys, "agent"]).groupby("agent")
+                    .size().to_dict())
+    names = player_names()
+    direction_eps = 2 * np.sin(np.radians(LINEUP_ANGLE / 2))
+    out = []
+    for (agent, ability), group in valid.groupby(["agent", "ability"]):
+        positions = group[["x", "y"]].to_numpy(dtype=float)
+        position_labels = DBSCAN(eps=SPOT_RADIUS, min_samples=1).fit_predict(positions)
+        for position_label in set(position_labels):
+            at_position = group.iloc[np.flatnonzero(position_labels == position_label)]
+            directions = np.column_stack((np.cos(at_position.angle_rad), np.sin(at_position.angle_rad)))
+            direction_labels = DBSCAN(eps=direction_eps, min_samples=1).fit_predict(directions)
+            for direction_label in set(direction_labels):
+                c = at_position.iloc[np.flatnonzero(direction_labels == direction_label)]
+                r = c.drop_duplicates(keys)
+                if len(r) < min_rounds:
+                    continue
+                x, y = float(c.x.median()), float(c.y.median())
+                sin_mean = float(np.sin(c.angle_rad).mean())
+                cos_mean = float(np.cos(c.angle_rad).mean())
+                angle = float(np.degrees(np.arctan2(sin_mean, cos_mean)) % 360)
+                top_players = c.player_id.value_counts().index[:2]
+                out.append(Lineup(
+                    agent=agent, ability=ability, x=x, y=y, angle=angle, rounds=len(r),
+                    of_rounds=int(agent_rounds.get(agent, len(r))), t_med=float(c.t.median()),
+                    callout=maps.callout(map_name, x, y), toward=aim_toward(map_name, x, y, angle),
+                    players=[names.get(p, p) for p in top_players], series=r.series_id.nunique(),
+                    vod=_vod(r), points=c[["x", "y"]].to_numpy(),
+                ))
+    return sorted(out, key=lambda ln: (-ln.share, -ln.rounds, ln.agent, ln.ability, ln.x, ln.y, ln.angle))
+
+
+def shown_lineups(lineups_: list[Lineup]) -> list[Lineup]:
+    """Keep the most repeated lineups, only when they account for at least a quarter of agent-rounds."""
+    return sorted((ln for ln in lineups_ if ln.share >= LINEUP_MIN_SHARE),
+                  key=lambda ln: (-ln.share, -ln.rounds, ln.agent, ln.ability, ln.x, ln.y, ln.angle))[:LINEUP_MAX]
 
 
 @dataclass

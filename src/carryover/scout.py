@@ -99,6 +99,7 @@ class Report:
     op: utility.OpProfile | None = None
     op_note: str = ""
     self_scout: bool = False  # the subject is the coach's own team: read as what opponents can see
+    lineups: list[utility.Lineup] = field(default_factory=list)
 
 
 def _items(own: list[Spot], league: list[Spot]) -> list[Item]:
@@ -284,6 +285,31 @@ def _markers(r: Report) -> str:
     return "".join(out)
 
 
+def _lineup_markers(r: Report) -> str:
+    out = []
+    for n, lineup in enumerate(r.lineups, 1):
+        u, v = (float(c) for c in _uv(r.map_name, lineup.x, lineup.y))
+        radians = math.radians(lineup.angle)
+        du, dv = math.cos(radians), math.sin(radians)
+        tu, tv = (float(c) for c in _uv(r.map_name, lineup.x + du * utility.ARROW_LEN,
+                                         lineup.y + dv * utility.ARROW_LEN))
+        length = math.hypot(tu - u, tv - v)
+        if length == 0:
+            continue
+        ex, ey = (tu - u) / length, (tv - v) / length
+        sx, sy = u + ex * MARKER_R * 1.15, v + ey * MARKER_R * 1.15
+        hx, hy = tu - ex * 3.2, tv - ey * 3.2
+        w = 1.6
+        fam = utility.LINEUP_FAMILIES.index(lineup.family)
+        arrow = (f'<line class="lnline" x1="{sx:.1f}" y1="{sy:.1f}" x2="{hx - ex * 2:.1f}" y2="{hy - ey * 2:.1f}"/>'
+                 f'<path class="lnhead" d="M{hx:.1f} {hy:.1f} L{hx - ex * 2.6 - ey * w:.1f} {hy - ey * 2.6 + ex * w:.1f} '
+                 f'L{hx - ex * 2.6 + ey * w:.1f} {hy - ey * 2.6 - ex * w:.1f} Z"/>')
+        out.append(f'<g class="lineup fam{fam}" data-ln="{n}">{arrow}'
+                   f'<circle class="lineupdot" cx="{u:.1f}" cy="{v:.1f}" r="{MARKER_R:.1f}"/>'
+                   f'<text class="lnlabel" x="{u:.1f}" y="{v + 1.1:.1f}">L{n}</text></g>')
+    return "".join(out)
+
+
 COUNTER = {  # (side the opponent plays, family) -> what the coach's team can do about it; used when an ability has no entry below
     ("defender", "Trap or alarm"): "clear it or send utility through it before the first player commits there.",
     ("defender", "Camera, turret or device"): "break or blind it before the hit, or it reports the push.",
@@ -428,6 +454,70 @@ def _vod_html(s: Spot) -> str:
     items = "".join(f"<li>{html.escape(_vod_text(v))}</li>" for v in s.vod)
     return (f'<details class="vod noprint"><summary>Rounds to check on VOD</summary><ul>{items}</ul>'
             f'<p class="sub">The latest {len(s.vod)} {"game" if len(s.vod) == 1 else "games"} with it; round numbers as in the match.</p></details>')
+
+
+def _lineup_vod_html(lineup: utility.Lineup) -> str:
+    if not lineup.vod:
+        return ""
+    items = "".join(f"<li>{html.escape(_vod_text(v))}</li>" for v in lineup.vod)
+    return (f'<details class="vod noprint"><summary>Rounds to check on VOD</summary><ul>{items}</ul>'
+            f'<p class="sub">The latest {len(lineup.vod)} {"game" if len(lineup.vod) == 1 else "games"} with it; '
+            "round numbers as in the match.</p></details>")
+
+
+def _lineup_time(seconds: float) -> str:
+    when = "before the round" if seconds < 0 else "into the round"
+    return f"{utility.clock(abs(seconds))} {when}"
+
+
+def _lineup_rows(r: Report) -> str:
+    out = []
+    word = utility.SIDES[r.side]
+    for n, lineup in enumerate(r.lineups, 1):
+        fam = utility.LINEUP_FAMILIES.index(lineup.family)
+        toward = f", toward {html.escape(lineup.toward)}" if lineup.toward else ""
+        players = " · " + " / ".join(html.escape(p) for p in lineup.players) if lineup.players else ""
+        out.append(
+            f'<div class="lineup-row fam{fam}" data-ln="{n}"><span class="lnnum">L{n}</span>'
+            f'<div class="what"><div class="ab">{html.escape(lineup.label)}'
+            '<span class="tag lineup-tag">Lineup</span></div>'
+            f'<div class="sub">{html.escape(lineup.agent.title())}{players} · from '
+            f'{html.escape(lineup.callout)}{toward}</div></div>'
+            f'<div class="share"><div class="bar"><span class="lf{fam}" '
+            f'style="width:{min(lineup.share, 1) * 100:.0f}%"></span></div>'
+            f'<div class="frac"><b>{lineup.share:.0%}</b> <span>{lineup.rounds}/{lineup.of_rounds}</span></div></div>'
+            f'<div class="when"><div>Median {_lineup_time(lineup.t_med)}</div>'
+            f'<div class="sub">{lineup.series} series · {word} side</div></div>'
+            f'{_lineup_vod_html(lineup)}</div>'
+        )
+    return "".join(out)
+
+
+def _lineups(r: Report, href: str, box) -> str:
+    head = ('<h2>Lineups: the throws they repeat</h2>'
+            '<p class="lineup-explain">GRID records where a throw starts and where the player looks, not where it lands: '
+            'each arrow shows the spot and the direction, not the landing point.</p>')
+    if not r.lineups:
+        return head + '<p class="plain">No repeated lineups met the three-round minimum and 25% share threshold.</p>'
+
+    x0, y0, w, h = box
+    marks = np.array([[float(c) for c in _uv(r.map_name, ln.x, ln.y)] for ln in r.lineups])
+    families = "".join(
+        f'<span><i class="ldot lf{i}"></i>{html.escape(family)}</span>'
+        for i, family in enumerate(utility.LINEUP_FAMILIES)
+        if any(ln.family == family for ln in r.lineups)
+    )
+    return f'''{head}
+<div class="grid solo lineup-grid">
+  <section class="screen"><div class="cap"><b>{r.map_name.title()}, repeated throws from here</b>
+    <span class="capr"><span>Cast spot and aim direction</span><button class="fs noprint" type="button" hidden aria-label="Show the map and the list full screen">Full screen</button></span></div>
+    <div class="mapwrap"><svg viewBox="{x0} {y0} {w} {h}" role="img" aria-label="Lineup cast spots and aim directions on {r.map_name.title()}">
+      <image href="{href}" x="{x0}" y="{y0}" width="{w}" height="{h}"/>
+      <g>{_site_letters(r.map_name)}</g><g>{_callout_labels(r.map_name, box, marks)}</g><g>{_lineup_markers(r)}</g></svg></div></section>
+  <section class="list"><div class="listhead"><b>Repeated lineups</b>
+    <span>Share of {utility.SIDES[r.side]} rounds with that agent</span></div>
+    <div class="lineup-key">{families}</div>{_lineup_rows(r)}</section>
+</div>'''
 
 
 def _rows(r: Report) -> str:
@@ -648,6 +738,7 @@ CSS = """
   --line:light-dark(#c4cbd2,#323940); --ink:light-dark(#0b0d0f,#f1f3f5); --ink-2:light-dark(#39414a,#b9c1c9);
   --ink-3:light-dark(#5b646d,#8f99a3); --alarm:#e8251a; --screen:#111316;
   --f0:light-dark(#257de0,#338ced); --f1:light-dark(#f47230,#e76624); --f2:light-dark(#00b894,#00a888);
+  --lf3:light-dark(#8254b8,#b78be8);
   --head:"Inter Tight","Inter","Segoe UI",system-ui,sans-serif; --body:"Inter","Segoe UI",system-ui,sans-serif; }
 * { box-sizing:border-box; min-width:0; }
 :root[data-theme="light"] { color-scheme:light; } :root[data-theme="dark"] { color-scheme:dark; }
@@ -732,7 +823,10 @@ svg { width:100%; height:auto; display:block; }
 .halo { fill-opacity:.13; stroke-opacity:.5; stroke-width:.35; stroke-dasharray:1 .8; }
 .spot { cursor:pointer; transition:opacity .15s; }
 .dim .spot:not(.hot) { opacity:.18; }
-.spot.hot .disc, .spot.hot .ring { stroke:#fff; stroke-width:.8; }
+.lineup.fam0 { color:var(--f0); } .lineup.fam1 { color:var(--f1); }
+.lineup.fam2 { color:var(--f2); } .lineup.fam3 { color:var(--lf3); }
+.lineup .lnline { stroke:currentColor; stroke-width:.7; } .lineup .lnhead, .lineup .lineupdot { fill:currentColor; }
+.lineup .lineupdot { stroke:#111316; stroke-width:.7; } .lineup .lnlabel { font-size:2.9px; font-weight:700; fill:#0b0d0f; text-anchor:middle; }
 .opmark { fill:#eef1f3; stroke:#111316; stroke-width:.6; } .opline { stroke:#eef1f3; stroke-width:.55; } .ophead { fill:#eef1f3; } .opnum { font-size:2.9px; font-weight:700; fill:#0b0d0f; text-anchor:middle; }
 .list { padding:4px 0 10px; }
 .listhead { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:14px 18px 6px; }
@@ -748,9 +842,21 @@ svg { width:100%; height:auto; display:block; }
   padding:10px 18px; border-top:1px solid var(--steel-2); }
 .row:hover, .row.hot { background:var(--steel-2); }
 .row.layer-league { color:var(--ink-2); }
+.lineup-row { display:grid; grid-template-columns:30px minmax(0,1.4fr) 108px minmax(0,1fr); gap:12px; align-items:center;
+  padding:10px 18px; border-top:1px solid var(--steel-2); }
+.lnnum { color:var(--ink-2); font-size:13px; font-weight:700; }
+.lineup-tag { border:1px solid var(--line); color:var(--ink-2); }
+.lineup-key { display:flex; flex-wrap:wrap; gap:4px 14px; padding:2px 18px 8px; color:var(--ink-2); font-size:13px; }
+.lineup-key span { display:inline-flex; align-items:center; gap:6px; }
+.ldot { width:9px; height:9px; border-radius:50%; display:inline-block; }
+.ldot.lf0 { background:var(--f0); } .ldot.lf1 { background:var(--f1); }
+.ldot.lf2 { background:var(--f2); } .ldot.lf3 { background:var(--lf3); }
+.lineup-explain { color:var(--ink-2); margin:-4px 0 14px; max-width:80ch; }
 .num { width:24px; height:24px; border-radius:50%; display:flex; align-items:center; justify-content:center;
   font-size:12px; font-weight:700; color:#0b0d0f; }
 .num.f0 { background:var(--f0); } .num.f1 { background:var(--f1); } .num.f2 { background:var(--f2); }
+.bar span.lf0 { background:var(--f0); } .bar span.lf1 { background:var(--f1); }
+.bar span.lf2 { background:var(--f2); } .bar span.lf3 { background:var(--lf3); }
 .num.ringed { border:1.5px dashed var(--ink-3); color:var(--ink-2); background:transparent; }
 .ab { font-weight:600; } .sub { color:var(--ink-3); font-size:14px; }
 .tag { display:inline-block; font-size:13px; font-weight:600; line-height:1; padding:4px 7px; border-radius:4px; margin-left:6px;
@@ -798,6 +904,8 @@ h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; m
   .figs { grid-template-columns:repeat(2,minmax(0,1fr)); } .figs > div:nth-child(3) { border-left:0; padding-left:0; }
   .figs > div:nth-child(n+3) { border-top:1px solid var(--line); } }
 @media (max-width: 640px) { .row { grid-template-columns:26px minmax(0,1fr) 96px; } .row .when { display:none; }
+  .lineup-row { grid-template-columns:30px minmax(0,1fr); gap:6px 10px; }
+  .lineup-row .share, .lineup-row .when, .lineup-row .vod { grid-column:2; }
   .oprow, .oprow.spot-row { grid-template-columns:minmax(0,1fr); } .head { flex-direction:column; } }
 @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 @media print {
@@ -836,11 +944,14 @@ h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; m
   .key { padding:2px 12px 6px; font-size:10px; gap:4px 14px; } .key .tag { font-size:9.5px; padding:2px 5px; }
   .agent { padding:8px 12px 2px; } .agent-name { font-size:12.5px; } .agent-meta { font-size:10px; }
   .row { grid-template-columns:20px minmax(0,1fr) 84px 92px; gap:8px; padding:5px 12px; }
+  .lineup-key { padding:2px 12px 6px; font-size:9.5px; gap:4px 10px; }
+  .lineup-row { grid-template-columns:26px minmax(0,1.2fr) 76px minmax(0,1fr); gap:8px; padding:5px 12px; }
+  .lineup-row .vod { grid-column:2 / -1; }
   .num { width:18px; height:18px; font-size:10px; } .tag { font-size:9.5px; padding:2px 5px; }
   .sub, .frac, .when { font-size:10px; } .counter { font-size:10px; }
   .oprow { padding:5px 12px; } .oprow.spot-row { grid-template-columns:26px minmax(0,1.2fr) minmax(0,1.6fr); }
   .grid > .screen + .list { contain:none; overflow:visible; } .grid > .screen + .list::after { display:none; }
-  .row, .oprow, .agent, .figs, .finding, .key { break-inside:avoid; }
+  .row, .lineup-row, .oprow, .agent, .figs, .finding, .key { break-inside:avoid; }
   .printfoot { margin-top:10px; padding-top:5px; border-top:1px solid var(--line); color:#5b646d; font-size:9.5px; }
 }
 """
@@ -1003,6 +1114,14 @@ def facts(r: Report) -> dict:
                 line += " By composition: " + "; ".join(
                     f"{', '.join(x.title() for x in k.split('|'))}: {a} of {b} rounds" for k, (a, b) in s.by_comp.items()) + "."
         lines.append(line)
+    for n, lineup in enumerate(r.lineups, 1):
+        toward = f", toward {lineup.toward}" if lineup.toward else ""
+        line = (f"[L{n}] Lineup: {lineup.label} ({lineup.agent.title()}), by {' / '.join(lineup.players)}; "
+                f"from {lineup.callout}{toward}; {lineup.rounds} of {lineup.of_rounds} {word} rounds "
+                f"({lineup.share:.0%}); median {_lineup_time(lineup.t_med)}; {lineup.series} series.")
+        if lineup.vod:
+            line += " Rounds to check on VOD: " + "; ".join(_vod_text(v) for v in lineup.vod) + "."
+        lines.append(line)
     op = r.op
     if op is not None:
         if op_lead(op):
@@ -1076,11 +1195,12 @@ def render(r: Report, floor_href: str | None = None, embedded: bool = False, met
     <span>Share of {word} rounds with that agent</span></div>{_key() if r.items else ""}{_rows(r)}
     <div class="empty-f hide" id="fempty">No set-up matches these filters.</div></section>
 </div>
+{_lineups(r, href, box)}
 {_operator(r, href, box)}
 <section class="noprint">{check}
 {'<h2>How far to trust it</h2><div class="stats">' + trust + '</div>' if trust else ''}
 <h2>{"Data behind this page" if method_href else "Evidence and method"}</h2><ul class="evidence">{evidence}</ul>{method}</section>
-<p class="printfoot printonly">{html.escape(r.subtitle)} Positions are where the utility was cast from (GRID records the caster).
+<p class="printfoot printonly">{html.escape(r.subtitle)} Set-up dots show cast positions; lineup arrows show the cast spot and aim direction, not landing points.
 Counter ideas are suggestions drawn from the numbers, not tested plays. Method and trust figures are on the online report.</p>
 </main>
 <div class="tip" id="tip"></div>
@@ -1209,6 +1329,8 @@ def team_report(team: str, map_name: str, before: str | None = None, after: str 
     word = utility.SIDES[side]
     casts, pr = utility.scope(map_name, team_id=team_id, before=before, after=after, side=side)
     own = shown(utility.spots(casts, pr))
+    own_lineups = (utility.shown_lineups(utility.lineups(utility.thrown_scope(map_name, pr, side), pr))
+                   if len(pr) else [])
     league = _league(map_name, {s.agent for s in own}, before, exclude_team=team_id, side=side)
     items = _items(own, league)
     name = teams[team_id]
@@ -1220,8 +1342,9 @@ def team_report(team: str, map_name: str, before: str | None = None, after: str 
     n_own = sum(it.layer == "own" for it in items)
     return Report(
         kicker="Self-scouting" if self_scout else "Opponent scouting", title=name, self_scout=self_scout,
-        subtitle=f"{map_name.title()}, {word} side. Placeable utility and Operator {period}, {_span(pr)}.",
+        subtitle=f"{map_name.title()}, {word} side. Placeable utility, repeated lineups and Operator {period}, {_span(pr)}.",
         map_name=map_name, items=items, agents=_agents(pr, own), side=side,
+        lineups=own_lineups,
         op=utility.operator_profile(pr, map_name, side, _league_rounds(map_name, side, before)),
         kpis=[(str(_rounds(pr)), f"{word.title()} rounds", f"{pr.series_id.nunique()} series"),
               (str(sum(it.layer != 'league' for it in items)), "Set-ups listed", "used in 15%+ of rounds"),
@@ -1238,9 +1361,12 @@ def roster_report(players: list[str], map_name: str, before: str, check_team: st
     word = utility.SIDES[side]
     casts, pr = utility.scope(map_name, players=ids, before=before, side=side)
     own = shown(utility.spots(casts, pr))
+    own_lineups = utility.lineups(utility.thrown_scope(map_name, pr, side), pr) if len(pr) else []
     if agents:  # agents seen in their first match: keep the players' set-ups and the standards for those agents
         agents = [a.strip().lower() for a in agents]
         own = [x for x in own if x.agent in agents]
+        own_lineups = [ln for ln in own_lineups if ln.agent in agents]
+    own_lineups = utility.shown_lineups(own_lineups)
     league = _league(map_name, set(agents) if agents else {x.agent for x in own}, before, exclude_players=ids,
                      side=side)
     items = _items(own, league)
@@ -1255,6 +1381,7 @@ def roster_report(players: list[str], map_name: str, before: str, check_team: st
                   "on their previous teams."
                   + (f" Agents set to {', '.join(x.title() for x in agents)}." if agents else "")),
         map_name=map_name, items=items, agents=_agents(pr, own), side=side,
+        lineups=own_lineups,
         op=utility.operator_profile(pr, map_name, side, _league_rounds(map_name, side, before)),
         kpis=[(str(_rounds(pr)), f"{word.title()} rounds on record", f"{pr.series_id.nunique()} series"),
               (str(sum(it.layer != 'league' for it in items)), "Set-ups from their history", "used in 15%+ of rounds"),

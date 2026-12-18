@@ -19,6 +19,7 @@ from collections import defaultdict
 from datetime import datetime
 
 import pandas as pd
+import numpy as np
 
 from . import config, habits, utility
 from .moves import moves
@@ -72,6 +73,12 @@ def _after_first(casts: pd.DataFrame, rounds: pd.DataFrame, first: str) -> tuple
     return later_casts, later_rounds
 
 
+def _same_lineup(a: utility.Lineup, b: utility.Lineup) -> bool:
+    return (a.ability == b.ability
+            and np.hypot(a.x - b.x, a.y - b.y) <= utility.SPOT_RADIUS
+            and utility.angle_diff(a.angle, b.angle) <= utility.LINEUP_ANGLE)
+
+
 def bt_path(side: str):
     name = "report_backtest" if side == "defender" else "report_backtest_attack"
     return config.CACHE_DIR / habits.DERIVED / f"{name}.parquet"
@@ -100,6 +107,11 @@ def run(side: str = "defender") -> pd.DataFrame:
             # evaluate both reports against its later matches only.
             P_all = shown(utility.spots(p_casts, p_pr)) if len(p_casts) else []
             P = _restrict(P_all, agents)
+            p_thrown = utility.thrown_scope(map_name, p_pr, side) if len(p_pr) else pd.DataFrame()
+            P_lineups = utility.shown_lineups(utility.lineups(p_thrown, p_pr)) if len(p_thrown) else []
+            P_lineups = _restrict(P_lineups, agents)
+            a_thrown = utility.thrown_scope(map_name, a_pr, side) if len(a_pr) else pd.DataFrame()
+            actual_lineups = utility.lineups(a_thrown, a_pr, min_rounds=2) if len(a_thrown) else []
             L = _league(map_name, agents, c["start"], exclude_players=c["players"], side=side)
             A = shown(actual)
             hit = lambda x, pool: any(_same(x, y) for y in pool)  # noqa: E731
@@ -127,6 +139,8 @@ def run(side: str = "defender") -> pd.DataFrame:
                 "missed_by_league": len(a_not_l), "missed_found": sum(hit(x, P) for x in a_not_l),
                 "x_recall": sum(hit(x, X) for x in A), "x_n": len(X), "x_used": sum(hit(x, actual) for x in X),
                 "x_own_n": len(x_own), "x_own_used": sum(hit(x, actual) for x in x_own),
+                "lineup_n": len(P_lineups),
+                "lineup_used": sum(any(_same_lineup(x, y) for y in actual_lineups) for x in P_lineups),
             })
     df = pd.DataFrame(rows)
     df.to_parquet(bt_path(side), index=False)
@@ -184,6 +198,16 @@ def _section(df: pd.DataFrame, side: str) -> list[str]:
         f"| Player report spots the team then used | {rate(s.players_used, s.players_n)} |",
         f"| Spots only the player report had (not in the league report) that the team then used | {rate(s.added_used, s.added_n)} |",
         f"| Main spots the league report missed that the player report had | {rate(s.missed_found, s.missed_by_league)} |",
+        "",
+        "### Lineups: the throws they repeat",
+        "",
+        "The players' history, restricted to the agents from the roster's first match on that map. A lineup is used "
+        "when the team repeats the same ability within 3 m and 20 degrees in at least 2 later rounds; the report "
+        "lists lineups used in at least 3 history rounds and at least 25% of the rounds with that agent.",
+        "",
+        "| Question | Answer |",
+        "|---|---|",
+        f"| Lineups shown from the players' history that the team later used | {rate(s.lineup_used, s.lineup_n)} |",
         "",
     ]
     return lines

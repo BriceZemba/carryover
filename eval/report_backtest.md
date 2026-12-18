@@ -34,6 +34,14 @@ Both reports are restricted to the agents the roster played in its first match o
 | Spots only the player report had (not in the league report) that the team then used | 62/75 = 83% (73%-90%) |
 | Main spots the league report missed that the player report had | 37/395 = 9% (7%-13%) |
 
+### Lineups: the throws they repeat
+
+The players' history, restricted to the agents from the roster's first match on that map. A lineup is used when the team repeats the same ability within 3 m and 20 degrees in at least 2 later rounds; the report lists lineups used in at least 3 history rounds and at least 25% of the rounds with that agent.
+
+| Question | Answer |
+|---|---|
+| Lineups shown from the players' history that the team later used | 77/129 = 60% (51%-68%) |
+
 ## Attack
 
 Cases: 127 team-maps from 34 teams that took in 2 or more new players in 2026 (held out from all tuning), each with at least 20 attack rounds on that map after its first match. In 20 of them the players had no attack rounds on that map before the change.
@@ -65,3 +73,11 @@ Both reports are restricted to the agents the roster played in its first match o
 | Player report spots the team then used | 100/120 = 83% (76%-89%) |
 | Spots only the player report had (not in the league report) that the team then used | 48/61 = 79% (67%-87%) |
 | Main spots the league report missed that the player report had | 36/362 = 10% (7%-13%) |
+
+### Lineups: the throws they repeat
+
+The players' history, restricted to the agents from the roster's first match on that map. A lineup is used when the team repeats the same ability within 3 m and 20 degrees in at least 2 later rounds; the report lists lineups used in at least 3 history rounds and at least 25% of the rounds with that agent.
+
+| Question | Answer |
+|---|---|
+| Lineups shown from the players' history that the team later used | 60/93 = 65% (54%-73%) |

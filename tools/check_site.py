@@ -3,7 +3,7 @@
 Fails when the bundle in cache/site/ contains
   - a file type other than the page, image and config types the site uses,
   - any data file type (zst, jsonl, parquet, csv, sqlite, duckdb),
-  - a report that draws more shapes than its set-ups need (a sign that individual casts were drawn),
+  - a report that draws more shapes than its set-ups and aggregate lineups need (a sign that individual casts were drawn),
   - tooltip data with fields other than the aggregate ones the report writes,
   - a report's assistant file (r/<slug>.json) with anything but its title and plain text lines,
   - code other than the assistant's one serverless function.
@@ -55,9 +55,18 @@ def problems(root: Path) -> list[str]:
                 out.append(f"{rel}: assistant file holds coordinates")
             continue
         spots = len(re.findall(r'<g class="spot ', text))
+        lineup_starts = len(re.findall(r'<g class="lineup ', text))
+        lineup_groups = re.findall(r'<g class="lineup [^"]+" data-ln="\d+">(.*?)</g>', text, re.S)
+        if len(lineup_groups) != lineup_starts:
+            out.append(f"{rel}: malformed lineup marker group")
+        for i, group in enumerate(lineup_groups, 1):
+            centres = len(re.findall(r"<circle ", group))
+            directions = len(re.findall(r"<line ", group))
+            if centres != 1 or directions != 1:
+                out.append(f"{rel}: lineup {i} has {centres} centres and {directions} directions")
         circles = len(re.findall(r"<circle ", text))
-        if circles > spots * MAX_SHAPES_PER_SPOT:
-            out.append(f"{rel}: {circles} circles for {spots} set-ups")
+        if circles > spots * MAX_SHAPES_PER_SPOT + lineup_starts:
+            out.append(f"{rel}: {circles} circles for {spots} set-ups and {lineup_starts} lineups")
         m = re.search(r'<script type="application/json" id="tipdata">(.*?)</script>', text, re.S)
         if m:
             for k, v in json.loads(m.group(1)).items():
