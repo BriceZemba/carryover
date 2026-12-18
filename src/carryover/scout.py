@@ -1,7 +1,7 @@
 """Opponent scouting report: placeable utility on defense, drawn on a floor plan made from positions.
 
 Each report shows two layers for the same map and agents:
-  their set-ups      what the subject did (colour), split into "their own" and "also a league standard"
+  their set-ups      what the subject did (colour), split into rare elsewhere and standard set-ups
   league standards   what every other team does with those agents (grey rings), as a reference
 
 Two subjects:
@@ -79,6 +79,7 @@ class Item:
     n: int
     spot: Spot
     layer: str  # "own", "standard" (theirs and a league standard), "league" (league only)
+    league_rate: float | None = None
 
 
 @dataclass
@@ -102,19 +103,30 @@ class Report:
     lineups: list[utility.Lineup] = field(default_factory=list)
 
 
-def _items(own: list[Spot], league: list[Spot]) -> list[Item]:
+def _is_own(spot: Spot, standards: list[Spot], rate: float) -> bool:
+    return not any(_same(spot, standard) for standard in standards) and rate < utility.OWN_MAX_LEAGUE
+
+
+def _items(own: list[Spot], league: list[Spot], casts: pd.DataFrame | None = None,
+           pr: pd.DataFrame | None = None) -> list[Item]:
     """Number spots agent by agent: their own set-ups first, then theirs that are standard, then league-only."""
     items, n = [], 0
     agents = list(dict.fromkeys([s.agent for s in own] + [s.agent for s in league]))
     for agent in agents:
         mine = [s for s in own if s.agent == agent]
         ref = [s for s in league if s.agent == agent]
-        tagged = [(s, "standard" if any(_same(s, r) for r in ref) else "own") for s in mine]
+        measured = casts is not None and pr is not None
+        tagged = []
+        for s in mine:
+            rate = utility.league_rate(s, casts, pr) if measured else None
+            is_own = (_is_own(s, ref, rate) if rate is not None
+                      else not any(_same(s, r) for r in ref))
+            tagged.append((s, "own" if is_own else "standard", rate))
         tagged.sort(key=lambda t: (t[1] != "own", -t[0].share))
-        tagged += [(r, "league") for r in ref if not any(_same(r, s) for s in mine)]
-        for s, layer in tagged:
+        tagged += [(r, "league", None) for r in ref if not any(_same(r, s) for s in mine)]
+        for s, layer, rate in tagged:
             n += 1
-            items.append(Item(n, s, layer))
+            items.append(Item(n, s, layer, rate))
     return items
 
 
@@ -409,9 +421,9 @@ def _counter(s: Spot, side: str) -> str:
 
 
 TAG_HELP = {
-    "own": ("Not among the main set-ups of other teams playing this agent here (none within 6 m): "
-            "a habit of theirs that general preparation would miss."),
-    "standard": "They set it, and it is also a main set-up of other teams playing this agent here.",
+    "own": f"Other teams set it here in under {utility.OWN_MAX_LEAGUE:.0%} of their rounds with this agent.",
+    "standard": (f"Other teams use this set-up in at least {utility.OWN_MAX_LEAGUE:.0%} of their rounds with this agent, "
+                 "or a shown league standard is within 6 m."),
     "league": "A main set-up of other teams playing this agent here, which this team does not use. For comparison.",
 }
 
@@ -419,7 +431,7 @@ TAG_HELP = {
 def _key() -> str:
     """What the three tags mean, above the list."""
     return (f'<div class="key"><span><span class="tag own" title="{TAG_HELP["own"]}">Their own</span> other teams '
-            'rarely set it here: prepare for it</span>'
+            f'set it here in under {utility.OWN_MAX_LEAGUE:.0%} of their rounds: prepare for it</span>'
             f'<span><span class="tag std" title="{TAG_HELP["standard"]}">Standard</span> theirs, and usual across the '
             'league</span>'
             f'<span><span class="tag ref" title="{TAG_HELP["league"]}">League</span> usual elsewhere, not used by them'
@@ -543,10 +555,14 @@ def _rows(r: Report) -> str:
             out.append(f'<div class="agent" data-agent="{s.agent}"><span class="agent-name">{html.escape(s.agent.title())}{thin}</span>'
                        f'<span class="agent-meta">{html.escape(who)}{" · " if who else ""}{meta}</span></div>')
         band, frac = s.timing
-        tag = {"own": f'<span class="tag own" title="{TAG_HELP["own"]}">Their own</span>',
+        own_help = (f"Other teams set it within 6 m in {it.league_rate:.0%} of their rounds with this agent"
+                    if it.league_rate is not None else TAG_HELP["own"])
+        tag = {"own": f'<span class="tag own" title="{html.escape(own_help)}">Their own</span>',
                "standard": f'<span class="tag std" title="{TAG_HELP["standard"]}">Standard</span>',
                "league": f'<span class="tag ref" title="{TAG_HELP["league"]}">League</span>'}[it.layer]
         who = "" if it.layer == "league" else " · " + " / ".join(s.players)
+        league_here = (f" · league here: {it.league_rate:.0%}"
+                       if it.layer != "league" and it.league_rate is not None else "")
         toward = s.near.split(", ")[-1]
         num = (f'<span class="num ringed">{it.n}</span>' if it.layer == "league"
                else f'<span class="num f{FAMILIES.index(s.family)}">{it.n}</span>')
@@ -556,7 +572,7 @@ def _rows(r: Report) -> str:
         out.append(
             f'<div class="row fam{FAMILIES.index(s.family)} layer-{it.layer}" {_attrs(it)}>'
             f'{num}<div class="what"><div class="ab">{html.escape(s.label)}{tag}</div>'
-            f'<div class="sub"><span class="loc">{html.escape(s.callout)}</span>, {html.escape(toward)}{html.escape(who)}</div></div>'
+            f'<div class="sub"><span class="loc">{html.escape(s.callout)}</span>, {html.escape(toward)}{html.escape(who)}{league_here}</div></div>'
             f'<div class="share">{_share_bar(s, it.layer)}</div>'
             f'<div class="when"><div>{html.escape(band)}</div><div class="sub">{frac:.0%} · {s.series} series</div></div>'
             f"{counter}{'' if it.layer == 'league' else _vod_html(s)}</div>"
@@ -1084,7 +1100,7 @@ if (rows.length) applyFilters();
 """
 
 
-TAG_WORDS = {"own": "Their own (other teams rarely set it there)",
+TAG_WORDS = {"own": f"Their own (other teams set it here in under {utility.OWN_MAX_LEAGUE:.0%} of their rounds)",
              "standard": "Standard (theirs, and usual across the league)",
              "league": "League reference only (usual elsewhere, not used by them)"}
 
@@ -1109,7 +1125,8 @@ def facts(r: Report) -> dict:
                  if it.layer == "league" else
                  f"{s.rounds} of {s.of_rounds} {word} rounds with {s.agent.title()} ({s.share:.0%}), "
                  f"by {' / '.join(s.players)}")
-        line = (f"[{it.n}] {s.label} ({s.agent.title()}), {TAG_WORDS[it.layer]}; at {s.near}; {whose}; "
+        league_here = f"; league here {it.league_rate:.0%}" if it.layer != "league" and it.league_rate is not None else ""
+        line = (f"[{it.n}] {s.label} ({s.agent.title()}), {TAG_WORDS[it.layer]}{league_here}; at {s.near}; {whose}; "
                 f"set {band} ({frac:.0%} of casts); {s.series} series.")
         if it.layer != "league":
             line += (f" {'What an opponent may try' if r.self_scout else 'Counter idea'} (a suggestion, not a tested "
@@ -1257,11 +1274,17 @@ def _agents(pr: pd.DataFrame, own: list[Spot]) -> list[dict]:
     return out
 
 
-def _league(map_name: str, agents: set[str], before: str | None, exclude_team=None, exclude_players=None,
-            side: str = "defender") -> list[Spot]:
+def _league_layer(map_name: str, agents: set[str], before: str | None, exclude_team=None, exclude_players=None,
+                  side: str = "defender") -> tuple[list[Spot], pd.DataFrame, pd.DataFrame]:
     casts, pr = utility.scope(map_name, before=before, agents=agents, side=side,
                               exclude_team=exclude_team, exclude_players=exclude_players)
-    return shown(utility.spots(casts, pr)) if len(casts) else []
+    league = shown(utility.spots(casts, pr)) if len(casts) else []
+    return league, casts, pr
+
+
+def _league(map_name: str, agents: set[str], before: str | None, exclude_team=None, exclude_players=None,
+            side: str = "defender") -> list[Spot]:
+    return _league_layer(map_name, agents, before, exclude_team, exclude_players, side)[0]
 
 
 def _evidence(pr: pd.DataFrame, casts: pd.DataFrame, extra: list[str], side: str = "defender") -> list[str]:
@@ -1279,8 +1302,9 @@ def method_notes(word: str = "defense or attack") -> list[str]:
         f"A set-up groups casts of one ability within {SPOT_RADIUS // 100} m of each other. It is listed when used in at least "
         f"{MIN_SHARE:.0%} of the {word} rounds in which that agent was played; at most {PER_AGENT} per agent and layer.",
         "League reference: the same method on every other team's matches with the same agents. A coloured set-up is "
-        f"marked League standard when a reference set-up of the same ability lies within {2 * SPOT_RADIUS // 100} m; "
-        "otherwise it is their own.",
+        f"marked Their own only when no shown reference set-up of the same ability lies within {2 * SPOT_RADIUS // 100} m "
+        f"and fewer than {utility.OWN_MAX_LEAGUE:.0%} of league rounds with that agent used the ability within that distance; "
+        "otherwise it is Standard.",
         "Positions are where the ability was cast from: GRID records the caster, not the landing point. "
         "Measured median position error at the moment of an event: under 1 m.",
         "Operator: rounds where a player held it at the end of the buy phase. An angle is the named location of the "
@@ -1311,11 +1335,13 @@ def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender"
     own = [it for it in mine if it.layer == "own"]
     count = f"{len(own)} of their {len(mine)} set-ups are their own." if len(mine) > 1 else ""
     if top.layer == "own":
-        note = f"Other teams rarely set it there, so general preparation would miss it. {count}"
+        rate = f": league here {top.league_rate:.0%}" if top.league_rate is not None else ""
+        note = f"Other teams rarely set it there{rate}, so general preparation would miss it. {count}"
     elif own:
-        o = max(own, key=rank).spot
-        note = (f"That one is a league standard. Their strongest own set-up: {o.label} ({o.agent.title()}) at "
-                f"{o.callout}, {o.rounds} of {o.of_rounds} rounds. {count}")
+        o = max(own, key=rank)
+        rate = f", league here {o.league_rate:.0%}" if o.league_rate is not None else ""
+        note = (f"That one is a league standard. Their strongest own set-up: {o.spot.label} ({o.spot.agent.title()}) at "
+                f"{o.spot.callout}, {o.spot.rounds} of {o.spot.of_rounds} rounds{rate}. {count}")
     else:
         note = ("It is a league standard, and so is everything else they set: prepare the usual answers."
                 if len(mine) > 1 else "It is a league standard: prepare the usual answer.")
@@ -1339,8 +1365,9 @@ def team_report(team: str, map_name: str, before: str | None = None, after: str 
     own = shown(utility.spots(casts, pr))
     own_lineups = (utility.shown_lineups(utility.lineups(utility.thrown_scope(map_name, pr, side), pr))
                    if len(pr) else [])
-    league = _league(map_name, {s.agent for s in own}, before, exclude_team=team_id, side=side)
-    items = _items(own, league)
+    league, league_casts, league_pr = _league_layer(
+        map_name, {s.agent for s in own}, before, exclude_team=team_id, side=side)
+    items = _items(own, league, league_casts, league_pr)
     name = teams[team_id]
     lead, note = _lead(name, map_name, items, side)
     if self_scout and lead:
@@ -1356,7 +1383,7 @@ def team_report(team: str, map_name: str, before: str | None = None, after: str 
         op=utility.operator_profile(pr, map_name, side, _league_rounds(map_name, side, before)),
         kpis=[(str(_rounds(pr)), f"{word.title()} rounds", f"{pr.series_id.nunique()} series"),
               (str(sum(it.layer != 'league' for it in items)), "Set-ups listed", "used in 15%+ of rounds"),
-              (str(n_own), "Their own", "not a league standard"),
+              (str(n_own), "Their own", f"no shown standard within {2 * SPOT_RADIUS // 100} m; league rate here under {utility.OWN_MAX_LEAGUE:.0%}"),
               (_fmt(pr.date.max()) if len(pr) else "-", "Latest match", "")],
         lead=lead, lead_note=note, trust=_trust(roster=False, side=side), evidence=_evidence(pr, casts, [], side),
     )
@@ -1375,9 +1402,9 @@ def roster_report(players: list[str], map_name: str, before: str, check_team: st
         own = [x for x in own if x.agent in agents]
         own_lineups = [ln for ln in own_lineups if ln.agent in agents]
     own_lineups = utility.shown_lineups(own_lineups)
-    league = _league(map_name, set(agents) if agents else {x.agent for x in own}, before, exclude_players=ids,
-                     side=side)
-    items = _items(own, league)
+    league, league_casts, league_pr = _league_layer(
+        map_name, set(agents) if agents else {x.agent for x in own}, before, exclude_players=ids, side=side)
+    items = _items(own, league, league_casts, league_pr)
     teams = utility.team_names()
     came_from = pr.groupby("team_id").series_id.nunique().sort_values(ascending=False)
     roster = ", ".join(str(pn.get(i, i)) for i in ids)
@@ -1393,7 +1420,7 @@ def roster_report(players: list[str], map_name: str, before: str, check_team: st
         op=utility.operator_profile(pr, map_name, side, _league_rounds(map_name, side, before)),
         kpis=[(str(_rounds(pr)), f"{word.title()} rounds on record", f"{pr.series_id.nunique()} series"),
               (str(sum(it.layer != 'league' for it in items)), "Set-ups from their history", "used in 15%+ of rounds"),
-              (str(n_own), "Their own", "not a league standard"),
+              (str(n_own), "Their own", f"no shown standard within {2 * SPOT_RADIUS // 100} m; league rate here under {utility.OWN_MAX_LEAGUE:.0%}"),
               (str(len(came_from)), "Previous teams", ", ".join(str(teams.get(t, t)) for t in came_from.index[:2]))],
         lead=lead, lead_note=note, trust=_trust(roster=True, agents_known=bool(agents), side=side),
         evidence=_evidence(pr, casts, [

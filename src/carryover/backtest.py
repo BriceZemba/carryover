@@ -23,7 +23,7 @@ import numpy as np
 
 from . import config, habits, utility
 from .moves import moves
-from .scout import _league, _same, shown
+from .scout import _is_own, _league_layer, _same, shown
 
 MIN_ROUNDS = 20
 OUT = config.REPO_ROOT / "eval" / "report_backtest.md"
@@ -112,15 +112,18 @@ def run(side: str = "defender") -> pd.DataFrame:
             P_lineups = _restrict(P_lineups, agents)
             a_thrown = utility.thrown_scope(map_name, a_pr, side) if len(a_pr) else pd.DataFrame()
             actual_lineups = utility.lineups(a_thrown, a_pr, min_rounds=2) if len(a_thrown) else []
-            L = _league(map_name, agents, c["start"], exclude_players=c["players"], side=side)
+            L, L_casts, L_pr = _league_layer(
+                map_name, agents, c["start"], exclude_players=c["players"], side=side)
             A = shown(actual)
             hit = lambda x, pool: any(_same(x, y) for y in pool)  # noqa: E731
             # (a) the report exactly as a coach would see it before the first match, evaluated on those same
             # later matches: the players' set-ups on every agent they played, plus the league standards.
-            LX = _league(map_name, {x.agent for x in P_all}, c["start"], exclude_players=c["players"], side=side) if P_all else []
+            LX, LX_casts, LX_pr = (_league_layer(
+                map_name, {x.agent for x in P_all}, c["start"], exclude_players=c["players"], side=side)
+                if P_all else ([], pd.DataFrame(), pd.DataFrame()))
             X = P_all + [x for x in LX if not hit(x, P_all)]
-            x_own = [x for x in P_all if not hit(x, LX)]
-            p_only = [x for x in P if not hit(x, L)]          # what scouting the players adds
+            x_own = [x for x in P_all if _is_own(x, LX, utility.league_rate(x, LX_casts, LX_pr))]
+            p_only = [x for x in P if _is_own(x, L, utility.league_rate(x, L_casts, L_pr))]
             a_not_l = [x for x in A if not hit(x, L)]         # team spots the league report misses
             covered = {x.agent for x in P}
             rows.append({
@@ -180,7 +183,7 @@ def _section(df: pd.DataFrame, side: str) -> list[str]:
         "|---|---|",
         f"| Main spots the report showed | {rate(s.x_recall, s.main)} |",
         f"| Report spots the team then used | {rate(s.x_used, s.x_n)} |",
-        f"| 'Their own' spots (no league standard within 6 m) the team then used | {rate(s.x_own_used, s.x_own_n)} |",
+        f"| 'Their own' spots (no shown standard within 6 m and league rate below {utility.OWN_MAX_LEAGUE:.0%}) the team then used | {rate(s.x_own_used, s.x_own_n)} |",
         "",
         "### Per agent: agents from the first match, evaluated on later matches",
         "",
@@ -196,7 +199,7 @@ def _section(df: pd.DataFrame, side: str) -> list[str]:
         f"| ...only for agents the players had history on: league report | {rate(s.recall_league_covered, s.main_covered)} |",
         f"| League report spots the team then used | {rate(s.league_used, s.league_n)} |",
         f"| Player report spots the team then used | {rate(s.players_used, s.players_n)} |",
-        f"| Spots only the player report had (not in the league report) that the team then used | {rate(s.added_used, s.added_n)} |",
+        f"| Player-history 'their own' spots (no shown standard within 6 m and league rate below {utility.OWN_MAX_LEAGUE:.0%}) that the team then used | {rate(s.added_used, s.added_n)} |",
         f"| Main spots the league report missed that the player report had | {rate(s.missed_found, s.missed_by_league)} |",
         "",
         "### Lineups: the throws they repeat",

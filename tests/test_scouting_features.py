@@ -276,7 +276,7 @@ def test_team_report_preserves_the_self_scout_flag(monkeypatch):
     monkeypatch.setattr(utility, "scope", lambda *args, **kwargs: (pd.DataFrame(), rounds))
     monkeypatch.setattr(utility, "spots", lambda *args, **kwargs: [])
     monkeypatch.setattr(utility, "thrown_scope", lambda *args, **kwargs: pd.DataFrame())
-    monkeypatch.setattr(scout, "_league", lambda *args, **kwargs: [])
+    monkeypatch.setattr(scout, "_league_layer", lambda *args, **kwargs: ([], pd.DataFrame(), pd.DataFrame()))
     monkeypatch.setattr(scout, "_league_rounds", lambda *args, **kwargs: pd.DataFrame())
     monkeypatch.setattr(scout, "_lead", lambda *args, **kwargs: ("Expect their setup.", ""))
     monkeypatch.setattr(scout, "_rounds", lambda pr: 1)

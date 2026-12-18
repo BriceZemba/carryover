@@ -77,11 +77,11 @@ def _configure_run(monkeypatch, tmp_path, first_rounds, later_rounds):
     monkeypatch.setattr(utility, "shown_lineups", lambda lineups: lineups)
     monkeypatch.setattr(backtest, "shown", lambda spots: spots)
 
-    def fake_league(map_name, agents, *args, **kwargs):
+    def fake_league_layer(map_name, agents, *args, **kwargs):
         league_agents.append(set(agents))
-        return []
+        return [], pd.DataFrame(), pd.DataFrame()
 
-    monkeypatch.setattr(backtest, "_league", fake_league)
+    monkeypatch.setattr(backtest, "_league_layer", fake_league_layer)
     return spot_inputs, league_agents
 
 
@@ -161,3 +161,27 @@ def test_run_measures_history_lineups_against_later_rounds_and_first_match_agent
     assert result.loc[0, "lineup_n"] == 1
     assert result.loc[0, "lineup_used"] == 1
     assert ("later", 2, {"later"}) in calls
+
+
+def test_run_own_counts_require_low_league_rate_as_well_as_no_nearby_standard(monkeypatch, tmp_path):
+    _configure_run(monkeypatch, tmp_path, [1, 2], [3, 4])
+    monkeypatch.setattr(backtest, "MIN_ROUNDS", 2)
+
+    def fake_league_layer(map_name, agents, *args, **kwargs):
+        standards, casts, rounds = [], [], []
+        for agent in agents:
+            standards.append(_spot(agent, x=800))
+            uses = 6 if agent == "cypher" or agent == "raze" else 1
+            for i in range(20):
+                keys = {"series_id": f"league-{agent}-{i}", "game_id": f"league-game-{agent}-{i}", "round": 1}
+                rounds.append({**keys, "agent": agent})
+                if i < uses:
+                    casts.append({**keys, "agent": agent, "ability": "trapwire", "x": 300, "y": 0})
+        return standards, pd.DataFrame(casts), pd.DataFrame(rounds)
+
+    monkeypatch.setattr(backtest, "_league_layer", fake_league_layer)
+
+    result = backtest.run("defender")
+
+    assert result.loc[0, "added_n"] == 1
+    assert result.loc[0, "x_own_n"] == 1

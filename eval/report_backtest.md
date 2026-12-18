@@ -16,7 +16,7 @@ The five players' set-ups on every agent they played before, plus the league sta
 |---|---|
 | Main spots the report showed | 151/612 = 25% (21%-28%) |
 | Report spots the team then used | 255/602 = 42% (38%-46%) |
-| 'Their own' spots (no league standard within 6 m) the team then used | 85/182 = 47% (40%-54%) |
+| 'Their own' spots (no shown standard within 6 m and league rate below 20%) the team then used | 50/124 = 40% (32%-49%) |
 
 ### Per agent: agents from the first match, evaluated on later matches
 
@@ -31,7 +31,7 @@ Both reports are restricted to the agents the roster played in its first match o
 | ...only for agents the players had history on: league report | 83/154 = 54% (46%-62%) |
 | League report spots the team then used | 311/434 = 72% (67%-76%) |
 | Player report spots the team then used | 132/158 = 84% (77%-89%) |
-| Spots only the player report had (not in the league report) that the team then used | 62/75 = 83% (73%-90%) |
+| Player-history 'their own' spots (no shown standard within 6 m and league rate below 20%) that the team then used | 37/48 = 77% (63%-87%) |
 | Main spots the league report missed that the player report had | 37/395 = 9% (7%-13%) |
 
 ### Lineups: the throws they repeat
@@ -56,7 +56,7 @@ The five players' set-ups on every agent they played before, plus the league sta
 |---|---|
 | Main spots the report showed | 137/520 = 26% (23%-30%) |
 | Report spots the team then used | 189/515 = 37% (33%-41%) |
-| 'Their own' spots (no league standard within 6 m) the team then used | 80/179 = 45% (38%-52%) |
+| 'Their own' spots (no shown standard within 6 m and league rate below 20%) the team then used | 15/74 = 20% (13%-31%) |
 
 ### Per agent: agents from the first match, evaluated on later matches
 
@@ -71,7 +71,7 @@ Both reports are restricted to the agents the roster played in its first match o
 | ...only for agents the players had history on: league report | 60/132 = 45% (37%-54%) |
 | League report spots the team then used | 201/330 = 61% (56%-66%) |
 | Player report spots the team then used | 100/120 = 83% (76%-89%) |
-| Spots only the player report had (not in the league report) that the team then used | 48/61 = 79% (67%-87%) |
+| Player-history 'their own' spots (no shown standard within 6 m and league rate below 20%) that the team then used | 13/21 = 62% (41%-79%) |
 | Main spots the league report missed that the player report had | 36/362 = 10% (7%-13%) |
 
 ### Lineups: the throws they repeat

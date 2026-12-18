@@ -74,6 +74,7 @@ FAMILY = {
 FAMILIES = ("Trap or alarm", "Camera, turret or device", "Wall, smoke or slow")
 SPOT_RADIUS = 300      # game units (3 m)
 MIN_SPOT_ROUNDS = 3
+OWN_MAX_LEAGUE = 0.20
 TIME_BANDS = [(-1e9, 0, "Buy phase"), (0, 20, "0-20 s"), (20, 40, "20-40 s"), (40, 1e9, "40 s+")]
 PHRASE = {"Buy phase": "before the round starts", "0-20 s": "in the first 20 s", "20-40 s": "between 20 and 40 s",
           "40 s+": "after 40 s"}
@@ -350,6 +351,24 @@ class Spot:
             f"{self.label} ({self.agent.title()}, {who}) at {self.callout}: "
             f"{self.rounds}/{self.of_rounds} rounds ({self.share:.0%}), {frac:.0%} {PHRASE[band]}"
         )
+
+
+def league_rate(spot: Spot, casts: pd.DataFrame, rounds: pd.DataFrame) -> float:
+    """Share of league agent-rounds with this ability cast within 6 m of a spot."""
+    keys = ["series_id", "game_id", "round"]
+    if rounds.empty or not set(keys + ["agent"]).issubset(rounds.columns):
+        return 0.0
+    agent_rounds = rounds.loc[rounds.agent == spot.agent, keys].drop_duplicates()
+    if agent_rounds.empty or casts.empty or not set(keys + ["agent", "ability", "x", "y"]).issubset(casts.columns):
+        return 0.0
+    at_ability = casts.loc[(casts.agent == spot.agent) & (casts.ability == spot.ability)].copy()
+    if at_ability.empty:
+        return 0.0
+    x = pd.to_numeric(at_ability.x, errors="coerce")
+    y = pd.to_numeric(at_ability.y, errors="coerce")
+    near = at_ability.loc[np.hypot(x - spot.x, y - spot.y) <= 2 * SPOT_RADIUS, keys].drop_duplicates()
+    used = near.merge(agent_rounds, on=keys)
+    return len(used) / len(agent_rounds)
 
 
 def spots(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPOT_ROUNDS) -> list[Spot]:
