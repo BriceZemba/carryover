@@ -63,7 +63,7 @@ def record(url: str, report: str) -> list[tuple[Image.Image, int]]:
         page.keyboard.type("cloud9 gc", delay=60)
         snap("1", "Or search any team or player by name", 2000)
         page.keyboard.press("Enter")
-        page.locator('#maps button:has-text("Haven")').click()
+        page.locator('#maps button:has-text("Lotus")').click()
         page.wait_for_timeout(1500)
         page.evaluate("document.getElementById('report').scrollIntoView({block: 'start'})")
         page.mouse.wheel(0, -40)
@@ -71,8 +71,8 @@ def record(url: str, report: str) -> list[tuple[Image.Image, int]]:
 
         frame = page.frame_locator("#report")
         page.evaluate("window.scrollBy(0, 600)")
-        frame.locator('.spot[data-n="1"] .disc').hover(force=True)
-        snap("2", "Coloured: their set-ups. Red tag: other teams rarely do it", 3000)
+        frame.locator('.spot[data-n="2"] .disc').hover(force=True)
+        snap("2", "Coloured: their set-ups. Red tag: other teams rarely set it there", 3000)
 
         frame.locator('.list .row[data-n="2"]').hover()
         snap("3", "Every set-up comes with a counter idea for your team", 3000)
@@ -117,7 +117,7 @@ def record(url: str, report: str) -> list[tuple[Image.Image, int]]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--url", default="http://127.0.0.1:8765/")
-    ap.add_argument("--report", default="team-3429-haven.html", help="report shown printed (Cloud9 GC, Haven)")
+    ap.add_argument("--report", default="team-3429-lotus.html", help="report shown printed (Cloud9 GC, Lotus)")
     a = ap.parse_args()
     frames = record(a.url, a.report)
     imgs = [f.quantize(colors=128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for f, _ in frames]

@@ -615,7 +615,7 @@ def _tooltip_data(r: Report) -> str:
         band, frac = s.timing
         data[it.n] = {
             "t": f"{it.n}. {s.label} · {s.agent.title()}",
-            "l": s.near,
+            "l": _side_near(s.near),
             "s": f"{s.rounds} of {s.of_rounds} {utility.SIDES[r.side]} rounds ({s.share:.0%})",
             "w": f"{frac:.0%} of casts {band}",
             "p": "League reference, all other teams" if it.layer == "league" else "By " + " / ".join(s.players),
@@ -1383,7 +1383,8 @@ def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender"
     lead = (f"Expect {s.agent.title()}'s {s.label} at {s.callout}: {subject} set it in {s.rounds} of {s.of_rounds} "
             f"{word} rounds with {s.agent.title()} on {map_name.title()}{thin}, {frac:.0%} of casts {PHRASE[band]}.")
     own = [it for it in mine if it.layer == "own"]
-    count = f"{len(own)} of their {len(mine)} set-ups are their own." if len(mine) > 1 else ""
+    count = (f"{len(own)} of their {len(mine)} set-ups {'is' if len(own) == 1 else 'are'} their own."
+             if len(mine) > 1 else "")
     if top.layer == "own":
         rate = f": league here {top.league_rate:.0%}" if top.league_rate is not None else ""
         note = f"Other teams rarely set it there{rate}, so general preparation would miss it. {count}"
