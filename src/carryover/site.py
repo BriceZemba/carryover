@@ -345,7 +345,7 @@ has just changed players, how far each habit can be trusted. Nothing to install:
 <table>
   <tr><th>Criterion</th><th>Where to look</th></tr>
   <tr><td>Technological implementation</td><td>The code repository: a pipeline from the official GRID feeds to 1,261 reports,
-  113 tests (111 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog, which says what each tool did (Claude Code wrote most
+  117 tests (115 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog, which says what each tool did (Claude Code wrote most
   of the code before 16 December; Junie the tests and, since then, the code changes).</td></tr>
   <tr><td>Design</td><td>This site: one flow from the opponent to a printable brief, filters, full-screen map, light and dark
   themes, phone layout.</td></tr>
@@ -360,9 +360,9 @@ has just changed players, how far each habit can be trusted. Nothing to install:
 <ul>
   <li>857 series of official GRID data (VCT Americas 2025, Masters Toronto 2025, Game Changers 2025-2026); rounds per game
   match the official scores in 2,080 of 2,081 games.</li>
-  <li>A backtest on 40 rosters reshuffled in 2026: once the roster's agents were known, 73% of the set-ups that only the
-  players' own history showed were used again on defense (104 of 142), 79% on attack (106 of 134). Before any match, 40%
-  and 43%, because players often switch agents after a move.</li>
+  <li>A backtest on 35 teams reshuffled in 2026: with the agents of the roster's first match on the map, 83% of the set-ups
+  that only the players' own history showed were used again in its later matches on defense (62 of 75), 79% on attack
+  (48 of 61). Before any match, 47% and 45%, because players often switch agents after a move.</li>
   <li>The full method: <a href="method.html">How the numbers are made</a>.</li>
 </ul>
 
@@ -411,7 +411,7 @@ a new roster from each player's matches on their previous teams, before the date
 <h2>Trust figures</h2>
 <p>Two measurements, both on the team changes of 2026. A held-out evaluation of those changes measures how much of a player's habit survives a move, against players who stayed. A backtest on the
 rosters reshuffled in 2026 rebuilds each roster's report from the players' history before its first match, then checks it
-against what the new team actually ran, on each side. The figures shown on a report are the ones that apply to it.</p>
+against what the new team ran after its first match on each map, on each side. The figures shown on a report are the ones that apply to it.</p>
 <h2>What is shown, and what is not</h2>
 <p>Only aggregates: a set-up is drawn as one marker with its spread, never as individual casts, and an Operator angle
 is drawn between two named locations. This demo is removed after the judging period.</p>

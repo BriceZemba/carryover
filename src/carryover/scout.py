@@ -129,8 +129,8 @@ def _trust(roster: bool, agents_known: bool = False, side: str = "defender") -> 
         if agents_known:
             out.append((f"{d.added_used / d.added_n:.0%}",
                         "of 'their own' calls came true",
-                        f"{int(d.added_used)} of {int(d.added_n)} 'their own' set-ups, for the agents the new team "
-                        f"actually played, were used again, across {teams} rosters reshuffled in 2026."))
+                        f"{int(d.added_used)} of {int(d.added_n)} 'their own' set-ups, for the agents of the roster's first "
+                        f"match, were used again in its later matches, across {teams} rosters reshuffled in 2026."))
             out.append((f"{d.recall_both / d.main:.0%}",
                         "of a new roster's main set-ups were in its report",
                         f"{int(d.recall_both)} of {int(d.main)} main set-ups, coloured or grey, once their agents were "
