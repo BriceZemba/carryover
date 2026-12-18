@@ -470,13 +470,19 @@ def _lineup_time(seconds: float) -> str:
     return f"{utility.clock(abs(seconds))} {when}"
 
 
+def _named(players) -> list[str]:
+    """Player names that exist: the official list leaves a few players without one."""
+    return [p for p in players if isinstance(p, str) and p]
+
+
 def _lineup_rows(r: Report) -> str:
     out = []
     word = utility.SIDES[r.side]
     for n, lineup in enumerate(r.lineups, 1):
         fam = utility.LINEUP_FAMILIES.index(lineup.family)
         toward = f", toward {html.escape(lineup.toward)}" if lineup.toward else ""
-        players = " · " + " / ".join(html.escape(p) for p in lineup.players) if lineup.players else ""
+        named = _named(lineup.players)
+        players = " · " + " / ".join(html.escape(p) for p in named) if named else ""
         out.append(
             f'<div class="lineup-row fam{fam}" data-ln="{n}"><span class="lnnum">L{n}</span>'
             f'<div class="what"><div class="ab">{html.escape(lineup.label)}'
@@ -802,6 +808,7 @@ h1 { font:600 clamp(32px,4.4vw,48px)/1.05 var(--head); letter-spacing:-.02em; ma
 .cap b { color:#eef1f3; font-weight:600; }
 .mapwrap { padding:6px 10px 12px; }
 .capr { display:flex; align-items:center; gap:10px; }
+@media (max-width:560px) { .capr > span { display:none; } }
 .row.flash, .oprow.flash { outline:3px solid var(--alarm, #e8251a); outline-offset:-3px; transition:outline-color .3s; }
 .fs { min-height:30px; padding:0 10px; border:1px solid #3a424a; border-radius:6px; background:transparent; color:#d9dee3;
   font:500 13px var(--body); cursor:pointer; white-space:nowrap; } .fs:hover { background:#252b31; } .fs:focus-visible { outline:2px solid #ff7b6f; }
@@ -823,6 +830,7 @@ svg { width:100%; height:auto; display:block; }
 .halo { fill-opacity:.13; stroke-opacity:.5; stroke-width:.35; stroke-dasharray:1 .8; }
 .spot { cursor:pointer; transition:opacity .15s; }
 .dim .spot:not(.hot) { opacity:.18; }
+.spot.hot .disc, .spot.hot .ring { stroke:#fff; stroke-width:.8; }
 .lineup.fam0 { color:var(--f0); } .lineup.fam1 { color:var(--f1); }
 .lineup.fam2 { color:var(--f2); } .lineup.fam3 { color:var(--lf3); }
 .lineup .lnline { stroke:currentColor; stroke-width:.7; } .lineup .lnhead, .lineup .lineupdot { fill:currentColor; }
@@ -1116,7 +1124,7 @@ def facts(r: Report) -> dict:
         lines.append(line)
     for n, lineup in enumerate(r.lineups, 1):
         toward = f", toward {lineup.toward}" if lineup.toward else ""
-        line = (f"[L{n}] Lineup: {lineup.label} ({lineup.agent.title()}), by {' / '.join(lineup.players)}; "
+        line = (f"[L{n}] Lineup: {lineup.label} ({lineup.agent.title()}), by {' / '.join(_named(lineup.players)) or 'unnamed players'}; "
                 f"from {lineup.callout}{toward}; {lineup.rounds} of {lineup.of_rounds} {word} rounds "
                 f"({lineup.share:.0%}); median {_lineup_time(lineup.t_med)}; {lineup.series} series.")
         if lineup.vod:

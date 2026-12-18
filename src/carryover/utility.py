@@ -62,7 +62,7 @@ LINEUP_T = (-40, 25)
 LINEUP_MIN_SHARE = 0.25
 LINEUP_MAX = 8
 TOWARD_MAX = 3000     # game units (30 m)
-ARROW_LEN = 600       # game units (6 m)
+ARROW_LEN = 1200      # game units (12 m): direction only, long enough to read beside the marker
 # Three families, so the map needs only three colours (identity is also carried by numbered spots).
 FAMILY = {
     **dict.fromkeys(("trapwire", "alarmbot", "razorvine", "trademark", "sonic-sensor", "crosscut", "nanoswarm"),
@@ -80,7 +80,8 @@ PHRASE = {"Buy phase": "before the round starts", "0-20 s": "in the first 20 s",
 
 
 def _names(kind: str) -> dict[str, str]:
-    df = pd.read_csv(config.META_DIR / f"{kind}s.csv", dtype=str)
+    # keep_default_na=False: one player's handle is literally "None", which pandas would read as missing
+    df = pd.read_csv(config.META_DIR / f"{kind}s.csv", dtype=str, keep_default_na=False)
     df = df[df.title == "val"]
     return dict(zip(df[f"{kind}_id"], df.name))
 
@@ -295,8 +296,8 @@ def lineups(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPO
                     agent=agent, ability=ability, x=x, y=y, angle=angle, rounds=len(r),
                     of_rounds=int(agent_rounds.get(agent, len(r))), t_med=float(c.t.median()),
                     callout=maps.callout(map_name, x, y), toward=aim_toward(map_name, x, y, angle),
-                    players=[names.get(p, p) for p in top_players], series=r.series_id.nunique(),
-                    vod=_vod(r), points=c[["x", "y"]].to_numpy(),
+                    players=[n for n in (names.get(p, p) for p in top_players) if isinstance(n, str) and n],
+                    series=r.series_id.nunique(), vod=_vod(r), points=c[["x", "y"]].to_numpy(),
                 ))
     return sorted(out, key=lambda ln: (-ln.share, -ln.rounds, ln.agent, ln.ability, ln.x, ln.y, ln.angle))
 
