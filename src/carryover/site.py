@@ -351,7 +351,7 @@ has just changed players, how far each habit can be trusted. Nothing to install:
   <tr><td>Design</td><td>This site: one flow from the opponent to a printable brief, filters, full-screen map, light and dark
   themes, phone layout.</td></tr>
   <tr><td>Potential impact</td><td>Most 2027 rosters changed players: of the eight VCT Americas partner teams, only one kept
-  its 2026 five. Try the third example above, then <a href="method.html">How the numbers are made</a>.</td></tr>
+  its 2026 five. Try the third example above, then <a href="method.html">How the tactical numbers are made</a>.</td></tr>
   <tr><td>Quality of the idea</td><td>Trust figures measured on real roster changes, and the split between league standards
   and what is specific to the opponent.</td></tr>
   <tr><td>Presentation</td><td>The demo video and the repository's README.</td></tr>
@@ -364,7 +364,7 @@ has just changed players, how far each habit can be trusted. Nothing to install:
   <li>A backtest on 35 teams reshuffled in 2026: with the agents of the roster's first match on the map, 77% of the players'
   "their own" set-ups were used again in its later matches on defense (37 of 48), 62% on attack (13 of 21). Before any
   match, 40% and 20%, because players often switch agents after a move.</li>
-  <li>The full method: <a href="method.html">How the numbers are made</a>.</li>
+  <li>The full method: <a href="method.html">How the tactical numbers are made</a>.</li>
 </ul>
 
 <h2>Limits we state up front</h2>
@@ -378,12 +378,12 @@ has just changed players, how far each habit can be trusted. Nothing to install:
 
 
 def method_page() -> str:
-    """How the numbers are made: one page for the whole site, linked from the coach page and every report."""
+    """How the tactical numbers are made: the method page linked from the coach page and every report."""
     notes = "".join(f"<li>{html.escape(n)}</li>" for n in scout.method_notes())
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>How the numbers are made · Carryover</title>{scout.THEME_HEAD}{scout.FONTS}<style>{scout.CSS}
+<title>How the tactical numbers are made · Carryover</title>{scout.THEME_HEAD}{scout.FONTS}<style>{scout.CSS}
 .doc {{ max-width:820px; }} .doc h2 {{ margin-top:40px; }} .doc p, .doc li {{ color:var(--ink-2); }}
 .doc ul {{ padding-left:20px; }} .doc li {{ margin:8px 0; }} .doc a {{ color:var(--ink); }}
 .back {{ display:inline-flex; align-items:center; min-height:44px; font-weight:500; color:var(--ink); }}
@@ -392,7 +392,7 @@ def method_page() -> str:
 <header class="top"><div class="brand">Carryover<span>VALORANT utility scouting</span></div>{scout.THEME_TOGGLE}</header>
 <main class="doc">
 <a class="back" href="./">&larr; Back to the coach page</a>
-<h1>How the numbers are made</h1>
+<h1>How the tactical numbers are made</h1>
 <p class="subtitle">The same method builds every report on this site. Each report lists the matches it rests on under
 "Data behind this page", and its own trust figures under "How far to trust it".</p>
 <h2>Data</h2>
@@ -414,8 +414,10 @@ a new roster from each player's matches on their previous teams, before the date
 rosters reshuffled in 2026 rebuilds each roster's report from the players' history before its first match, then checks it
 against what the new team ran after its first match on each map, on each side. The figures shown on a report are the ones that apply to it.</p>
 <h2>What is shown, and what is not</h2>
-<p>Only aggregates: a set-up is drawn as one marker with its spread, never as individual casts, and an Operator angle
-is drawn between two named locations. This demo is removed after the judging period.</p>
+<p>Only aggregates: each set-up is one centre with its spread, and a thrown placeable may add its consistent aim as an
+  arrow from the cast spot, never a landing point. Repeated throws show the same cast-spot-and-direction view; formations,
+  plant zones and outcomes are counted by rounds. Position samples and action times are measured from the end of the buy
+  phase. No individual casts or player positions are drawn. This demo is removed after the judging period.</p>
 <p>Carryover is an independent hackathon project, not owned or endorsed by Cloud9 or JetBrains. It isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially
 involved in producing or managing Riot Games properties. Riot Games, VALORANT and all associated properties are trademarks
 or registered trademarks of Riot Games, Inc. Floor plans are drawn from player positions; no game art is used.</p>
@@ -636,7 +638,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
   <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Find a team or a player"
     aria-label="Find a team or a player" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list">
   <kbd aria-hidden="true">/</kbd><ul class="results" id="results" role="listbox" hidden></ul></div>
-<div class="tools">__THEMETOGGLE__<a href="judges.html">For judges</a><a href="method.html">How the numbers are made</a></div></header>
+<div class="tools">__THEMETOGGLE__<a href="judges.html">For judges</a><a href="method.html">How the tactical numbers are made</a></div></header>
 <section class="wrap intro">
   <h1>Your opponent changed players? See where they will set up, and who holds the Operator.</h1>
   <p class="lede">Pick an opponent, a side and a map: for a new roster the report is read from each player's previous teams, with the league's usual set-ups beside it and how far to trust them.</p>
@@ -765,8 +767,8 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
   </section>
 </aside>
 <footer id="how"><div class="wrap">
-  <p><b>How the numbers are made:</b> the data, the method and the trust figures are on their own page,
-  <a href="method.html">How the numbers are made</a>. Only aggregates are shown; this demo is removed after the judging period.</p>
+  <p><b>How the tactical numbers are made:</b> the data, the method and the trust figures are on their own page,
+  <a href="method.html">How the tactical numbers are made</a>. Only aggregates are shown; this demo is removed after the judging period.</p>
   <p>Carryover is an independent hackathon project, not owned or endorsed by Cloud9 or JetBrains. It isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially
   involved in producing or managing Riot Games properties. Riot Games, VALORANT and all associated properties are trademarks
   or registered trademarks of Riot Games, Inc. Floor plans are drawn from player positions; no game art is used.

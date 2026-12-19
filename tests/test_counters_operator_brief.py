@@ -47,7 +47,7 @@ def test_ability_counter_covers_every_placeable_side_pair_with_valid_text():
 def test_cyber_cage_counter_uses_location_timing_and_round_count():
     text = scout._counter(_spot(), "defender")
 
-    assert text.startswith("Expect a Cyber Cage at C Site, set before the round starts.")
+    assert text.startswith("Expect a Cyber Cage thrown from C Site, set before the round starts.")
     assert text.endswith("(34 of 38 rounds with Cypher).")
     assert ".." not in text
 
@@ -80,7 +80,7 @@ def test_lead_ranks_own_setup_and_mentions_defense_rounds():
 
     lead, note = scout._lead("Cloud9", "haven", [item])
 
-    assert lead.startswith("Expect Cypher's")
+    assert lead.startswith("Their own: expect Cypher's")
     assert "34 of 38 defense rounds" in lead
     assert note.startswith("Other teams rarely set it there")
 
@@ -89,10 +89,11 @@ def test_standard_lead_note_names_the_strongest_own_setup():
     standard = scout.Item(1, _spot(rounds=30), "standard")
     own = scout.Item(2, _spot(ability="trapwire", rounds=8), "own")
 
-    _, note = scout._lead("Cloud9", "haven", [own, standard])
+    lead, note = scout._lead("Cloud9", "haven", [own, standard])
 
-    assert note.startswith("That one is a league standard. Their strongest own set-up:")
-    assert "Trapwire (Cypher)" in note
+    assert lead.startswith("Their own: expect Cypher's Trapwire")
+    assert note.startswith("Other teams rarely set it there")
+    assert "Their most used set-up is a league standard" in note
 
 
 def test_only_standard_setup_has_the_singular_league_note():

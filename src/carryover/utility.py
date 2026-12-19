@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 import pandas as pd
@@ -56,6 +57,8 @@ THROWN_FAMILY = {
                      "incendiary", "paint-shells", "boom-bot"), "Damage"),
     **dict.fromkeys(("recon-bolt", "haunt", "zero-point"), "Recon"),
 }
+THROWN_PLACED = ("razorvine", "nanoswarm", "cyber-cage", "barrier-mesh", "spycam", "chokehold")  # thrown utility placed away from the caster
+THROWN_MAX_SPREAD = 45  # degrees: wider aim spread is described without a directional arrow
 LINEUP_FAMILIES = ("Smoke or wall", "Flash or stun", "Damage", "Recon")
 LINEUP_ANGLE = 20
 LINEUP_T = (-40, 25)
@@ -75,6 +78,16 @@ FAMILIES = ("Trap or alarm", "Camera, turret or device", "Wall, smoke or slow")
 SPOT_RADIUS = 300      # game units (3 m)
 MIN_SPOT_ROUNDS = 3
 OWN_MAX_LEAGUE = 0.20
+BUY_ECO = 2000  # mean team loadout below this value is an eco round
+BUY_FULL = 3900  # mean team loadout at or above this value is a full buy
+PISTOL_ROUNDS = (1, 13, 25)  # first round of each regulation half and the first overtime half
+BUY_TYPES = ("full", "force", "eco", "pistol")  # order used in report filters and distributions
+OUTCOME_MIN = 8  # minimum rounds both with and without a habit before comparing win rates
+OUTCOME_HELD = 0.40  # below this win share, counter ideas say the set-up has not held
+FORMATION_T = 20  # seconds after the buy phase to sample a defender's position
+FORMATION_WINDOW = 5  # seconds either side of FORMATION_T accepted for a formation sample
+FORMATION_TOP = 4  # distinct defence formations listed in the report
+FORMATION_STACK = 3  # defenders on one site required to count a round as stacked
 TIME_BANDS = [(-1e9, 0, "Buy phase"), (0, 20, "0-20 s"), (20, 40, "20-40 s"), (40, 1e9, "40 s+")]
 PHRASE = {"Buy phase": "before the round starts", "0-20 s": "in the first 20 s", "20-40 s": "between 20 and 40 s",
           "40 s+": "after 40 s"}
@@ -143,6 +156,195 @@ def _vod(r: pd.DataFrame, top: int = 4) -> list[dict]:
     return out[:top]
 
 
+def buy_type(round_number: int, loadout: float | None) -> str:
+    """Classify a team-round by mean freeze-end loadout, with half-start rounds marked pistol."""
+    n = int(round_number)
+    overtime_start = PISTOL_ROUNDS[-1]
+    if n in PISTOL_ROUNDS or (n >= overtime_start and (n - overtime_start) % 2 == 0):
+        return "pistol"
+    if loadout is None or pd.isna(loadout):
+        return ""
+    if loadout < BUY_ECO:
+        return "eco"
+    return "force" if loadout < BUY_FULL else "full"
+
+
+@lru_cache(maxsize=8)
+def team_rounds(map_name: str) -> pd.DataFrame:
+    """One aggregate row per team-round, including freeze-end loadout and round result."""
+    q = f"""
+        select r.series_id, r.game_id, r.round, p.team_id, p.side,
+               avg(try_cast(p.loadout_value as double)) as loadout, r.winner_team
+          from {habits._src('rounds')} r
+          join {habits._src('player_rounds')} p using (series_id, game_id, round)
+         where p.map = ? and r.map = ?
+         group by r.series_id, r.game_id, r.round, p.team_id, p.side, r.winner_team
+    """
+    data = habits._con().execute(q, [map_name, map_name]).df()
+    if data.empty:
+        return data.assign(buy=pd.Series(dtype=str), won=pd.Series(dtype=bool))
+    data["buy"] = [buy_type(r, loadout) for r, loadout in zip(data["round"], data["loadout"])]
+    data["won"] = data.team_id.astype(str) == data.winner_team.astype(str)
+    return data
+
+
+def round_context(rounds: pd.DataFrame, map_name: str) -> pd.DataFrame:
+    """Add buy type and win result to player-rounds when the source has team-round identity."""
+    if rounds.empty or {"buy", "won"}.issubset(rounds.columns):
+        return rounds.copy()
+    join = ["series_id", "game_id", "round", "team_id", "side"]
+    if not set(join).issubset(rounds.columns):
+        return rounds.copy()
+    team = team_rounds(map_name)
+    additions = [c for c in ("buy", "won") if c not in rounds]
+    if not additions or team.empty:
+        return rounds.copy()
+    return rounds.merge(team[join + additions].drop_duplicates(join), on=join, how="left")
+
+
+@lru_cache(maxsize=8)
+def defender_samples(map_name: str) -> pd.DataFrame:
+    """One nearest position sample per defender-round, within the formation window after freeze-end."""
+    q = f"""
+        select series_id, game_id, round, player_id, team_id, side, agent, t, x, y
+          from (
+            select s.series_id, s.game_id, s.round, s.player_id, pr.team_id, pr.side, pr.agent,
+                   s.t, s.x, s.y,
+                   row_number() over (partition by s.series_id, s.game_id, s.round, s.player_id
+                                      order by abs(s.t - ?) asc, s.t asc) as sample_rank
+              from {habits._src('samples')} s
+              join {habits._src('player_rounds')} pr using (series_id, game_id, round, player_id)
+             where pr.map = ? and pr.side = 'defender' and s.t between ? and ?
+               and s.x is not null and s.y is not null
+          ) candidates
+         where sample_rank = 1
+    """
+    return habits._con().execute(q, [FORMATION_T, map_name, FORMATION_T - FORMATION_WINDOW,
+                                     FORMATION_T + FORMATION_WINDOW]).df()
+
+
+def zone(callout: str | None) -> str:
+    """Reduce a named position to A/B/C/Mid, or other when it is outside those zones."""
+    first = str(callout or "").strip().split(" ", 1)[0].casefold()
+    return first.title() if first in {"a", "b", "c", "mid"} else "other"
+
+
+def formation_string(zones: list[str] | tuple[str, ...]) -> str:
+    """Compact formation counts ordered by site, mid, then rotating players."""
+    counts = pd.Series(["rotating" if value == "other" else value for value in zones]).value_counts()
+    names = ("A", "B", "C", "Mid", "rotating")
+    return " ".join(f"{name}{int(counts.get(name, 0))}" for name in names if counts.get(name, 0))
+
+
+def formations(samples: pd.DataFrame, rounds: pd.DataFrame, map_name: str) -> dict:
+    """Summarize common sampled defense shapes and rounds with three or more defenders on one site."""
+    round_keys = ["series_id", "game_id", "round"]
+    if "team_id" in rounds and "team_id" in samples:
+        round_keys.append("team_id")
+    total = len(rounds.drop_duplicates(round_keys))
+    empty = {"total": total, "top": [], "stacked": {"rounds": 0, "won": 0, "total": total}}
+    if not total or samples.empty:
+        return empty
+    data = samples.copy()
+    if "zone" not in data:
+        data["zone"] = [zone(maps.callout(map_name, x, y)) for x, y in zip(data.x, data.y)]
+    counts = []
+    for key, group in data.groupby(round_keys, dropna=False):
+        key = key if isinstance(key, tuple) else (key,)
+        counts.append({**dict(zip(round_keys, key)), "formation": formation_string(group.zone.tolist()),
+                       "stacked": any((group.zone == site).sum() >= FORMATION_STACK for site in ("A", "B", "C"))})
+    per_round = pd.DataFrame(counts).merge(rounds[round_keys + ["won"]].drop_duplicates(round_keys),
+                                           on=round_keys, how="left")
+    top = []
+    for name, group in per_round.groupby("formation"):
+        n = len(group)
+        top.append({"formation": name, "rounds": n, "share": n / total,
+                    "won": int(group.won.fillna(False).sum())})
+    top.sort(key=lambda row: (-row["rounds"], row["formation"]))
+    stacked = per_round[per_round.stacked]
+    empty["top"] = top[:FORMATION_TOP]
+    empty["stacked"] = {"rounds": len(stacked), "won": int(stacked.won.fillna(False).sum()), "total": total}
+    return empty
+
+
+@lru_cache(maxsize=8)
+def plant_actions(map_name: str) -> pd.DataFrame:
+    """Aggregate plant events with a measured planter location and time after the buy phase."""
+    q = f"""
+        select a.series_id, a.game_id, a.round, a.t, a.actor_id as player_id,
+               a.actor_x as x, a.actor_y as y, pr.team_id, pr.side
+          from {habits._src('actions')} a
+          join {habits._src('player_rounds')} pr
+            on pr.series_id = a.series_id and pr.game_id = a.game_id and pr.round = a.round
+           and pr.player_id = a.actor_id
+         where pr.map = ? and pr.side = 'attacker' and a.kind = 'plant'
+           and a.actor_lag = 0 and a.actor_x is not null and a.actor_y is not null
+    """
+    return habits._con().execute(q, [map_name]).df()
+
+
+def site_hits(plants: pd.DataFrame, rounds: pd.DataFrame, map_name: str) -> dict:
+    """Summarize plant zones, plant timing, and round outcomes for a team's attack rounds."""
+    round_keys = ["series_id", "game_id", "round"]
+    if "team_id" in rounds and "team_id" in plants:
+        round_keys.append("team_id")
+    all_rounds = rounds.drop_duplicates(round_keys).copy()
+    total = len(all_rounds)
+    empty = {"total": total, "sites": [], "without": {"rounds": 0, "won": 0, "share": 0.0}}
+    if not total:
+        return empty
+    placed = plants.dropna(subset=["t", "x", "y"]).sort_values("t").drop_duplicates(round_keys, keep="first").copy()
+    if not placed.empty:
+        if "zone" not in placed:
+            placed["zone"] = [zone(maps.callout(map_name, x, y)) for x, y in zip(placed.x, placed.y)]
+        # A plant is one attack round; joining the result prevents the planter from counting twice.
+        placed = placed.merge(all_rounds[round_keys + ["won"]], on=round_keys, how="inner")
+    sites = []
+    for name, group in placed.groupby("zone") if not placed.empty else []:
+        n = len(group)
+        sites.append({"zone": name, "plants": n, "share": n / total, "t_med": float(group.t.median()),
+                      "won": int(group.won.fillna(False).sum())})
+    sites.sort(key=lambda row: (row["zone"] not in ("A", "B", "C", "Mid"), row["zone"]))
+    planted_keys = placed[round_keys].drop_duplicates() if not placed.empty else pd.DataFrame(columns=round_keys)
+    no_plant = all_rounds.merge(planted_keys.assign(_planted=True), on=round_keys, how="left")
+    no_plant = no_plant[no_plant["_planted"].isna()]
+    empty["sites"] = sites
+    empty["without"] = {"rounds": len(no_plant), "won": int(no_plant.won.fillna(False).sum()),
+                        "share": len(no_plant) / total}
+    return empty
+
+
+def _round_metrics(agent_rounds: pd.DataFrame, used_rounds: pd.DataFrame) -> tuple[dict, dict, dict, dict]:
+    """Return spot/agent denominators and with/without wins for available patch and buy contexts."""
+    keys = ["series_id", "game_id", "round"]
+    if "team_id" in agent_rounds and "team_id" in used_rounds:
+        keys.append("team_id")
+    agent_rounds = agent_rounds.drop_duplicates(keys).copy()
+    used_keys = used_rounds[keys].drop_duplicates().assign(_used=True)
+    joined = agent_rounds.merge(used_keys, on=keys, how="left")
+    joined["_used"] = joined["_used"].astype("boolean").fillna(False).astype(bool)
+    patch_counts, buy_counts, context_counts, outcomes = {}, {}, {}, {}
+    if "patch" in joined:
+        for value, group in joined.groupby("patch", dropna=False):
+            patch_counts[str(value) if pd.notna(value) else ""] = [int(group["_used"].sum()), len(group)]
+    if "buy" in joined:
+        for value, group in joined.groupby("buy", dropna=False):
+            buy_counts[str(value) if pd.notna(value) else ""] = [int(group["_used"].sum()), len(group)]
+    dimensions = [name for name in ("patch", "buy") if name in joined]
+    if dimensions:
+        for values, group in joined.groupby(dimensions, dropna=False):
+            values = values if isinstance(values, tuple) else (values,)
+            patch = str(values[dimensions.index("patch")]) if "patch" in dimensions else ""
+            buy = str(values[dimensions.index("buy")]) if "buy" in dimensions else ""
+            context_counts[f"{patch}|{buy}"] = [int(group["_used"].sum()), len(group)]
+            if "won" in group:
+                with_it = group[group._used]
+                without_it = group[~group._used]
+                outcomes[f"{patch}|{buy}"] = [int(with_it.won.fillna(False).sum()), len(with_it),
+                                               int(without_it.won.fillna(False).sum()), len(without_it)]
+    return patch_counts, buy_counts, context_counts, outcomes
+
+
 def series_dates() -> dict[str, str]:
     g = pd.read_csv(config.META_DIR / "games.csv", dtype=str)
     return g[g.title == "val"].groupby("series_id").started_at.min().str[:10].to_dict()
@@ -158,13 +360,13 @@ def defense_casts(map_name: str) -> pd.DataFrame:
 def side_casts(map_name: str, side: str = "defender") -> pd.DataFrame:
     """Every placeable-utility cast on one side of one map, with the caster's round context."""
     # The file name carries a fingerprint of PLACEABLE, so editing the list rebuilds the cache.
-    tag = hashlib.sha1(repr(sorted(PLACEABLE.items())).encode()).hexdigest()[:8]
+    tag = hashlib.sha1((repr(sorted(PLACEABLE.items())) + "-view-v1").encode()).hexdigest()[:8]
     path = habits._derived_path(f"{SIDES[side]}_casts_{map_name}_{tag}")
     if not path.exists():
         pairs = ", ".join(f"('{a}', '{b}')" for a, abil in PLACEABLE.items() for b in abil)
         q = f"""
         select pr.series_id, pr.game_id, pr.round, pr.player_id, pr.team_id, pr.agent,
-               c.ability, c.t, c.x, c.y
+               c.ability, c.t, c.x, c.y, c.view_x, c.view_y
           from {habits._src('casts')} c
           join read_parquet('{habits._derived_path('player_rounds').as_posix()}') pr
                using (series_id, game_id, round, player_id)
@@ -218,6 +420,10 @@ class Lineup:
     series: int
     vod: list[dict] = field(default_factory=list)
     points: np.ndarray = field(default_factory=lambda: np.empty((0, 2)), repr=False)
+    by_patch: dict[str, list[int]] = field(default_factory=dict)
+    by_buy: dict[str, list[int]] = field(default_factory=dict)
+    by_context: dict[str, list[int]] = field(default_factory=dict)
+    outcome: dict[str, list[int]] = field(default_factory=dict)
 
     @property
     def family(self) -> str:
@@ -235,6 +441,19 @@ class Lineup:
 def angle_diff(a: float, b: float) -> float:
     """Smallest absolute difference between two directions in degrees."""
     return abs((a - b + 180) % 360 - 180)
+
+
+def circular_stats(angles: pd.Series | np.ndarray) -> tuple[float | None, float | None]:
+    """Circular mean of radian angles and circular standard deviation, in degrees."""
+    values = np.asarray(angles, dtype=float)
+    values = values[np.isfinite(values)]
+    if not len(values):
+        return None, None
+    sine, cosine = float(np.sin(values).mean()), float(np.cos(values).mean())
+    resultant = min(max(float(np.hypot(sine, cosine)), 0.0), 1.0)
+    mean = float(np.degrees(np.arctan2(sine, cosine)) % 360) if resultant > 1e-12 else None
+    spread = float(np.degrees(np.sqrt(max(0.0, -2 * np.log(max(resultant, 1e-12))))))
+    return mean, spread
 
 
 def aim_toward(map_name: str, x: float, y: float, angle: float) -> str:
@@ -259,6 +478,9 @@ def lineups(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPO
 
     map_name = casts.attrs["map"]
     keys = ["series_id", "game_id", "round"]
+    contextual_rounds = round_context(rounds, map_name)
+    if "team_id" in contextual_rounds:
+        keys.append("team_id")
     allowed = {(agent, ability) for agent, abilities in THROWN.items() for ability in abilities}
     valid = casts[pd.MultiIndex.from_frame(casts[["agent", "ability"]]).isin(allowed)].copy()
     for col in ("x", "y", "view_x", "view_y", "t"):
@@ -271,7 +493,10 @@ def lineups(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPO
         return []
     valid["angle_rad"] = np.arctan2(valid.view_y, valid.view_x)
 
-    agent_rounds = (rounds.drop_duplicates([*keys, "agent"]).groupby("agent")
+    if {"game_id", "player_id", "team_id", "agent"}.issubset(contextual_rounds.columns):
+        contextual_rounds = contextual_rounds.merge(_context(contextual_rounds), on=["game_id", "player_id"],
+                                                     how="left")
+    agent_rounds = (contextual_rounds.drop_duplicates([*keys, "agent"]).groupby("agent")
                     .size().to_dict())
     names = player_names()
     direction_eps = 2 * np.sin(np.radians(LINEUP_ANGLE / 2))
@@ -285,7 +510,8 @@ def lineups(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPO
             direction_labels = DBSCAN(eps=direction_eps, min_samples=1).fit_predict(directions)
             for direction_label in set(direction_labels):
                 c = at_position.iloc[np.flatnonzero(direction_labels == direction_label)]
-                r = c.drop_duplicates(keys)
+                round_keys = [*keys, *( ["team_id"] if "team_id" in c else [])]
+                r = c.drop_duplicates(round_keys)
                 if len(r) < min_rounds:
                     continue
                 x, y = float(c.x.median()), float(c.y.median())
@@ -293,12 +519,15 @@ def lineups(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPO
                 cos_mean = float(np.cos(c.angle_rad).mean())
                 angle = float(np.degrees(np.arctan2(sin_mean, cos_mean)) % 360)
                 top_players = c.player_id.value_counts().index[:2]
+                agent_context = contextual_rounds[contextual_rounds.agent == agent]
+                by_patch, by_buy, by_context, outcome = _round_metrics(agent_context, r)
                 out.append(Lineup(
                     agent=agent, ability=ability, x=x, y=y, angle=angle, rounds=len(r),
                     of_rounds=int(agent_rounds.get(agent, len(r))), t_med=float(c.t.median()),
                     callout=maps.callout(map_name, x, y), toward=aim_toward(map_name, x, y, angle),
                     players=[n for n in (names.get(p, p) for p in top_players) if isinstance(n, str) and n],
                     series=r.series_id.nunique(), vod=_vod(r), points=c[["x", "y"]].to_numpy(),
+                    by_patch=by_patch, by_buy=by_buy, by_context=by_context, outcome=outcome,
                 ))
     return sorted(out, key=lambda ln: (-ln.share, -ln.rounds, ln.agent, ln.ability, ln.x, ln.y, ln.angle))
 
@@ -326,6 +555,12 @@ class Spot:
     vod: list[dict] = field(default_factory=list)  # latest games with it: date, map number, opponent, round numbers
     by_comp: dict[str, list[int]] = field(default_factory=dict)   # team composition -> [rounds with it, rounds with the agent]
     by_patch: dict[str, list[int]] = field(default_factory=dict)  # game patch -> [rounds with it, rounds with the agent]
+    aim: float | None = None  # circular mean aim in degrees, or None when directions are too dispersed
+    aim_spread: float | None = None  # circular standard deviation of aim, in degrees
+    toward: str = ""  # first callout entered by a sufficiently consistent aim ray
+    by_buy: dict[str, list[int]] = field(default_factory=dict)  # buy type -> [rounds with it, rounds with the agent]
+    by_context: dict[str, list[int]] = field(default_factory=dict)  # patch|buy -> [rounds with it, rounds with the agent]
+    outcome: dict[str, list[int]] = field(default_factory=dict)  # patch|buy -> with/without wins and round counts
 
     @property
     def family(self) -> str:
@@ -382,33 +617,52 @@ def spots(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPOT_
     names = player_names()
     map_name = casts.attrs["map"]
     out = []
-    agent_rounds = rounds.groupby("agent")[["series_id", "game_id", "round"]].apply(
-        lambda g: len(g.drop_duplicates())
-    )
+    rounds = round_context(rounds, map_name)
     ctx = _context(rounds)
     casts = casts.merge(ctx, on=["game_id", "player_id"], how="left")
-    ar = rounds.drop_duplicates(["series_id", "game_id", "round", "agent"]).merge(ctx, on=["game_id", "player_id"], how="left")
+    round_columns = [c for c in ("buy", "won") if c in rounds]
+    if round_columns:
+        casts = casts.merge(rounds[["series_id", "game_id", "round", "player_id", *round_columns]]
+                            .drop_duplicates(["series_id", "game_id", "round", "player_id"]),
+                            on=["series_id", "game_id", "round", "player_id"], how="left")
+    round_keys = ["series_id", "game_id", "round", "agent"]
+    if "team_id" in rounds:
+        round_keys.append("team_id")
+    ar = rounds.drop_duplicates(round_keys).merge(
+        ctx, on=["game_id", "player_id"], how="left")
     comp_den = ar.groupby(["agent", "comp"]).size().to_dict()    # rounds with the agent, per composition
-    patch_den = ar.groupby(["agent", "patch"]).size().to_dict()  # and per patch
     for (agent, ability), g in casts.groupby(["agent", "ability"]):
         if len(g) < min_rounds:
             continue
         labels = DBSCAN(eps=SPOT_RADIUS, min_samples=min_rounds).fit_predict(g[["x", "y"]].to_numpy())
         for lab in set(labels) - {-1}:
             c = g[labels == lab]
-            r = c.drop_duplicates(["series_id", "game_id", "round"])
+            rkeys = ["series_id", "game_id", "round"] + (["team_id"] if "team_id" in c else [])
+            r = c.drop_duplicates(rkeys)
             if len(r) < min_rounds:
                 continue
             x, y = float(c.x.median()), float(c.y.median())
             bands = {name: float(((c.t >= lo) & (c.t < hi)).mean()) for lo, hi, name in TIME_BANDS}
             top_players = c.player_id.value_counts().index[:2]
+            agent_ar = ar[ar.agent == agent]
+            by_patch, by_buy, by_context, outcome = _round_metrics(agent_ar, r)
+            aim, aim_spread, toward = None, None, ""
+            if ability in THROWN_PLACED and {"view_x", "view_y"}.issubset(c.columns):
+                view_x = pd.to_numeric(c.view_x, errors="coerce").to_numpy(dtype=float)
+                view_y = pd.to_numeric(c.view_y, errors="coerce").to_numpy(dtype=float)
+                valid_view = np.isfinite(view_x) & np.isfinite(view_y) & (np.hypot(view_x, view_y) > 0)
+                direction, aim_spread = circular_stats(np.arctan2(view_y[valid_view], view_x[valid_view]))
+                if direction is not None and aim_spread is not None and aim_spread <= THROWN_MAX_SPREAD:
+                    aim = direction
+                    toward = aim_toward(map_name, x, y, aim)
             out.append(Spot(
-                agent=agent, ability=ability, x=x, y=y, rounds=len(r), of_rounds=int(agent_rounds.get(agent, len(r))),
+                agent=agent, ability=ability, x=x, y=y, rounds=len(r), of_rounds=len(agent_ar),
                 callout=maps.callout(map_name, x, y), near=maps.callout(map_name, x, y, toward=True),
                 players=[names.get(p, p) for p in top_players], bands=bands,
                 series=r.series_id.nunique(), points=c[["x", "y"]].to_numpy(), vod=_vod(r),
                 by_comp={k: [int(v), int(comp_den.get((agent, k), v))] for k, v in r.groupby("comp").size().items() if k},
-                by_patch={k: [int(v), int(patch_den.get((agent, k), v))] for k, v in r.groupby("patch").size().items() if k},
+                aim=aim, aim_spread=aim_spread, toward=toward, by_patch=by_patch, by_buy=by_buy,
+                by_context=by_context, outcome=outcome,
             ))
     return sorted(out, key=lambda s: (-s.share, -s.rounds))
 

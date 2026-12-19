@@ -237,6 +237,7 @@ def test_site_guard_reports_excess_shapes_and_unknown_tooltip_fields(tmp_path):
     report = tmp_path / "r"
     report.mkdir()
     (report / "x.html").write_text(
+        '<main data-kind="team" data-side="defender"><section class="formations"></section></main>'
         '<g class="spot fam0">' + "<circle " * 5,
         encoding="utf-8",
     )
@@ -246,6 +247,7 @@ def test_site_guard_reports_excess_shapes_and_unknown_tooltip_fields(tmp_path):
     assert any("5 circles for 1 set-ups" in problem for problem in problems)
 
     (report / "x.html").write_text(
+        '<main data-kind="team" data-side="defender"><section class="formations"></section></main>'
         '<script type="application/json" id="tipdata">'
         + json.dumps({"1": {"t": "title", "x": "not allowed"}})
         + "</script>",
@@ -262,10 +264,38 @@ def test_site_guard_accepts_a_small_aggregate_report(tmp_path):
     report.mkdir()
     tipdata = {"1": {"t": "title", "l": "location", "s": "share", "w": "when", "p": "players"}}
     (report / "x.html").write_text(
+        '<main data-kind="team" data-side="defender"><section class="formations"></section></main>'
         '<g class="spot fam0"><circle /><circle /></g>'
         '<script type="application/json" id="tipdata">'
         + json.dumps(tipdata)
         + "</script>",
+        encoding="utf-8",
+    )
+
+    assert check_site.problems(tmp_path) == []
+
+
+def test_site_guard_requires_tactical_sections_and_counted_percentages(tmp_path):
+    check_site = _site_checker()
+    report = tmp_path / "r"
+    report.mkdir()
+    path = report / "attack.html"
+    path.write_text(
+        '<main data-kind="team" data-side="attacker"><section class="formations">'
+        '<div class="formation-row">A2 B2 40% · won 2 of 5</div></section></main>',
+        encoding="utf-8",
+    )
+
+    problems = check_site.problems(tmp_path)
+
+    assert any("formation percentages or wins lack round counts" in problem for problem in problems)
+    assert any("attack site-hit section is missing" in problem for problem in problems)
+
+    path.write_text(
+        '<main data-kind="team" data-side="attacker"><section class="formations"></section>'
+        '<section class="sitehits"><p>Counts all buy types</p>'
+        '<div class="sitehit-row"><b>[H1] A</b><span>2 of 5 attack rounds with a plant here (40%)</span>'
+        '<span>Median 1:15 after buy phase · won 1 of 2 (50%)</span></div></section></main>',
         encoding="utf-8",
     )
 

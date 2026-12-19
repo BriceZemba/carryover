@@ -126,6 +126,6 @@ def test_lead_marks_rate_qualified_spot_as_own_and_names_its_rate():
 
     lead, note = scout._lead("Cloud9", "haven", [item])
 
-    assert lead.startswith("Expect Cypher's")
+    assert lead.startswith("Their own: expect Cypher's")
     assert note.startswith("Other teams rarely set it there")
     assert "league here 5%" in note

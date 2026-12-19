@@ -6,6 +6,7 @@ Fails when the bundle in cache/site/ contains
   - a report that draws more shapes than its set-ups and aggregate lineups need (a sign that individual casts were drawn),
   - tooltip data with fields other than the aggregate ones the report writes,
   - a report's assistant file (r/<slug>.json) with anything but its title and plain text lines,
+  - a report missing tactical sections or percentages without their round denominators,
   - code other than the assistant's one serverless function.
 
 Usage:  python tools/check_site.py [site folder]
@@ -54,6 +55,47 @@ def problems(root: Path) -> list[str]:
             elif any(re.search(r"\b(x|y|vx|vy)\s*[=:]\s*-?\d", x) for x in d["lines"]):
                 out.append(f"{rel}: assistant file holds coordinates")
             continue
+        report_kind = re.search(r'<main data-kind="(team|self|roster)" data-side="(defender|attacker)">', text)
+        if report_kind is None:
+            out.append(f"{rel}: report kind and side are missing")
+        else:
+            kind, side = report_kind.groups()
+            formation_section = re.search(r'<section class="formations">(.*?)</section>', text, re.S)
+            if formation_section is None:
+                out.append(f"{rel}: formation section is missing")
+            else:
+                body = formation_section.group(1)
+                n_rows = body.count('<div class="formation-row">')
+                measured = len(re.findall(r'\d+ of \d+ rounds \(\d+%\)', body))
+                wins = len(re.findall(r'won \d+ of \d+', body))
+                if measured < n_rows or wins < n_rows:
+                    out.append(f"{rel}: formation percentages or wins lack round counts ({n_rows} rows, {measured} shares, {wins} wins)")
+            site_section = re.search(r'<section class="sitehits">(.*?)</section>', text, re.S)
+            expected_site_hits = kind != "roster" and side == "attacker"
+            if expected_site_hits and site_section is None:
+                out.append(f"{rel}: attack site-hit section is missing")
+            elif not expected_site_hits and site_section is not None:
+                out.append(f"{rel}: unexpected attack site-hit section")
+            elif site_section is not None:
+                body = site_section.group(1)
+                rows = re.findall(r'<div class="sitehit-row">(.*?)</div>', body, re.S)
+                for row in rows:
+                    text_row = re.sub(r"<[^>]+>", " ", row)
+                    if not re.search(r"\d+ of \d+ attack rounds", text_row):
+                        out.append(f"{rel}: site-hit percentage lacks attack-round counts")
+                    if not re.search(r"won \d+ of \d+.*?\(\d+%\)", text_row, re.I):
+                        out.append(f"{rel}: site-hit win rate lacks round counts")
+                if "Counts all buy types" not in body:
+                    out.append(f"{rel}: site-hit buy scope is not stated")
+        buy_summary = re.search(r'<p class="buy-note">(.*?)</p>', text)
+        if buy_summary is not None:
+            body = buy_summary.group(1)
+            if len(re.findall(r'\d+/\d+ \(\d+%\)', body)) != len(re.findall(r'\d+%', body)):
+                out.append(f"{rel}: buy percentages lack team-round counts")
+        for outcome in re.findall(r'<div class="outcome">(.*?)</div>', text):
+            if "too few rounds" not in outcome and not re.fullmatch(
+                    r"won \d+ of \d+ with it \(\d+%\) · \d+ of \d+ without \(\d+%\)", outcome):
+                out.append(f"{rel}: outcome percentages lack round counts")
         spots = len(re.findall(r'<g class="spot ', text))
         lineup_starts = len(re.findall(r'<g class="lineup ', text))
         lineup_groups = re.findall(r'<g class="lineup [^"]+" data-ln="\d+">(.*?)</g>', text, re.S)

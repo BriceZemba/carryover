@@ -237,7 +237,8 @@ def test_render_composition_patch_filters_and_row_attributes(monkeypatch):
     assert json.loads(own_row["data-comp"]) == comps
     assert json.loads(own_row["data-patch"]) == patches
     assert "data-comp" not in league_row
-    assert "data-patch" not in league_row
+    assert json.loads(league_row["data-patch"]) == {"1.0": [2, 4]}
+    assert json.loads(league_row["data-buy"]) == {}
 
 def test_new_roster_hides_composition_filter_and_one_patch_hides_patch_filter(monkeypatch):
     _patch_render(monkeypatch)
@@ -282,6 +283,7 @@ def test_team_report_preserves_the_self_scout_flag(monkeypatch):
     monkeypatch.setattr(scout, "_rounds", lambda pr: 1)
     monkeypatch.setattr(scout, "_span", lambda pr: "one synthetic date")
     monkeypatch.setattr(scout, "_agents", lambda pr, own: [])
+    monkeypatch.setattr(scout, "_team_tactical_sections", lambda *args: ({"total": 0, "top": [], "stacked": {}}, None))
     monkeypatch.setattr(scout, "_trust", lambda **kwargs: [])
     monkeypatch.setattr(scout, "_evidence", lambda *args, **kwargs: [])
     monkeypatch.setattr(

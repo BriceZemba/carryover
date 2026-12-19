@@ -4,10 +4,11 @@ import pytest
 from carryover import scout, utility
 
 
-def _spot(agent="cypher", *, ability="cyber-cage", rounds=8, of_rounds=10, near="C Site, toward C Cubby"):
+def _spot(agent="cypher", *, ability="cyber-cage", rounds=8, of_rounds=10, series=2,
+          near="C Site, toward C Cubby"):
     return utility.Spot(
         agent=agent, ability=ability, x=1000, y=1000, rounds=rounds, of_rounds=of_rounds,
-        callout="C Site", players=["Player One"], bands={"Buy phase": 1.0}, series=2,
+        callout="C Site", players=["Player One"], bands={"Buy phase": 1.0}, series=series,
         points=np.array([[1000, 1000]]), near=near,
     )
 
@@ -29,21 +30,21 @@ def _report(items=None, lineups=None, op=None):
 
 
 def test_lead_marks_a_chosen_two_series_agent_as_thin_evidence():
-    item = scout.Item(1, _spot(rounds=2, of_rounds=10), "own")
+    item = scout.Item(1, _spot(rounds=2, of_rounds=10, series=2), "own")
 
-    lead, _ = scout._lead("Team X", "haven", [item], agent_series={"cypher": 2})
+    lead, note = scout._lead("Team X", "haven", [item], agent_series={"cypher": 4})
 
-    assert "on Haven (2 series, thin evidence)," in lead
+    assert "Their best own set-up is Cypher's Cyber Cage thrown from C Site (2 series, thin evidence)" in note
 
 
 def test_lead_prefers_an_agent_with_three_series_over_a_higher_scoring_thin_setup():
-    thin = scout.Item(1, _spot(rounds=9, of_rounds=10), "own")
-    established = scout.Item(2, _spot(agent="raze", rounds=4, of_rounds=6), "own")
+    thin = scout.Item(1, _spot(rounds=9, of_rounds=10, series=2), "own")
+    established = scout.Item(2, _spot(agent="raze", rounds=4, of_rounds=6, series=3), "own")
 
     lead, _ = scout._lead("Team X", "haven", [thin, established],
                           agent_series={"cypher": 2, "raze": 3})
 
-    assert "Expect Raze's" in lead
+    assert "Their own: expect Raze's" in lead
     assert "thin evidence" not in lead
 
 
@@ -104,16 +105,16 @@ def test_lineup_time_uses_round_start_and_seconds_language(seconds, expected):
     assert scout._lineup_time(seconds) == expected
 
 
-def test_setup_row_and_facts_call_the_second_location_its_side():
+def test_thrown_setup_row_names_its_cast_spot_not_a_nearby_side():
     report = _report([scout.Item(1, _spot(), "own")])
 
     row = scout._rows(report)
     facts = "\n".join(scout.facts(report)["lines"])
 
-    assert "C Site</span>, C Cubby side" in row
-    assert "at C Site, C Cubby side" in facts
-    assert "toward C Cubby" not in row
-    assert "toward C Cubby" not in facts
+    assert '<span class="loc">thrown from C Site</span>' in row
+    assert "thrown from C Site" in facts
+    assert "C Cubby side" not in row
+    assert "C Cubby side" not in facts
 
 
 def test_lookalike_lineups_get_relative_cast_spot_in_row_and_facts(monkeypatch):
