@@ -281,7 +281,7 @@ def test_defense_headline_prefers_readable_established_setup_within_interval_mar
     lead, note = scout._lead("Team X", "lotus", items)
 
     assert "Cypher's Trapwire" in lead
-    assert "They won 11 of 30 rounds with it, 22 of 41 without" in note
+    assert note.startswith("With Cypher's Trapwire they won 11 of 30 rounds, 22 of 41 without it.")
 
 
 def test_site_guard_requires_review_sections_and_buy_filter_counts(tmp_path):

@@ -2018,6 +2018,11 @@ def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender"
     else:
         note = ("It is a league standard, and so is everything else they set: prepare the usual answers."
                 if len(mine) > 1 else "It is a league standard: prepare the usual answer.")
+    outcome = _overall_outcome(s.outcome)
+    if outcome is not None and outcome[1] >= utility.OUTCOME_MIN and outcome[3] >= utility.OUTCOME_MIN:
+        # Right after the headline set-up, so it cannot be read as the outcome of another one.
+        note = (f"With {s.agent.title()}'s {s.label} they won {outcome[0]} of {outcome[1]} rounds, "
+                f"{outcome[2]} of {outcome[3]} without it. " + note)
     most_used = max(mine, key=lambda it: (it.spot.rounds, it.spot.share))
     if most_used.layer == "standard" and most_used is not top:
         standard_rate = (f", league here {most_used.league_rate:.0%}"
@@ -2028,9 +2033,6 @@ def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender"
         note += (f" Their most used set-up is a league standard: {most_used.spot.agent.title()}'s "
                  f"{most_used.spot.label} {standard_at}, {most_used.spot.rounds} of {most_used.spot.of_rounds} "
                  f"rounds{standard_rate}.")
-    outcome = _overall_outcome(s.outcome)
-    if outcome is not None and outcome[1] >= utility.OUTCOME_MIN and outcome[3] >= utility.OUTCOME_MIN:
-        note += f" They won {outcome[0]} of {outcome[1]} rounds with it, {outcome[2]} of {outcome[3]} without."
     return lead, note.strip()
 
 
