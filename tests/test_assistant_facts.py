@@ -74,9 +74,9 @@ def test_facts_are_plain_text_with_numbered_setups_and_operator_lines():
     assert "League Private Player" not in "\n".join(result["lines"])
 
     assert any(line.startswith("[Op]") and "Operator Player" in line for line in result["lines"])
-    angle_lines = [line for line in result["lines"] if line.startswith("[A")]
+    angle_lines = [line for line in result["lines"] if re.match(r"\[O\d+\]", line)]
     assert len(angle_lines) == 1
-    assert angle_lines[0].startswith("[A1]")
+    assert angle_lines[0].startswith("[O1]")
     assert "A Sewer → A Lobby" in angle_lines[0]
     assert all(not re.search(r"\b(?:x|y|vx|vy)\s*[=:]\s*-?\d", line) for line in result["lines"])
 

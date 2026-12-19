@@ -118,7 +118,8 @@ def test_unmeasured_item_does_not_claim_a_zero_league_rate():
     rows = scout._rows(_report([scout.Item(1, _spot(), "own")]))
 
     assert "league here:" not in rows
-    assert 'title="Other teams set it here in under 20% of their rounds with this agent."' in rows
+    assert ('title="Other teams set it here in under 20% of their rounds with this agent. For Toxic Screen, the same '
+            'wall means within 15 m and 20 degrees of aim."') in rows
 
 
 def test_lead_marks_rate_qualified_spot_as_own_and_names_its_rate():

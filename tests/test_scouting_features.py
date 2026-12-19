@@ -284,6 +284,10 @@ def test_team_report_preserves_the_self_scout_flag(monkeypatch):
     monkeypatch.setattr(scout, "_span", lambda pr: "one synthetic date")
     monkeypatch.setattr(scout, "_agents", lambda pr, own: [])
     monkeypatch.setattr(scout, "_team_tactical_sections", lambda *args: ({"total": 0, "top": [], "stacked": {}}, None))
+    monkeypatch.setattr(scout, "_team_review_sections", lambda *args: ({"players": [], "left_out": 0, "league": {}},
+                                                                         {"rounds": 0, "won": 0, "plants": {},
+                                                                          "formations": {}, "after_won": {"rounds": 0, "buys": {}},
+                                                                          "after_lost": {"rounds": 0, "buys": {}}}))
     monkeypatch.setattr(scout, "_trust", lambda **kwargs: [])
     monkeypatch.setattr(scout, "_evidence", lambda *args, **kwargs: [])
     monkeypatch.setattr(

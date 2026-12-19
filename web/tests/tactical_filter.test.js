@@ -8,7 +8,9 @@ const start = site.indexOf("// tacticalCounts:start");
 const end = site.indexOf("// tacticalCounts:end", start);
 assert.ok(start >= 0 && end > start, "tactical count helpers are present");
 const block = site.slice(start + "// tacticalCounts:start".length, end);
-const {filteredPair, filteredOutcome} = new Function(`${block}\nreturn {filteredPair, filteredOutcome};`)();
+const {filteredPair, filteredOutcome, filteredSiteHit} = new Function(
+  `${block}\nreturn {filteredPair, filteredOutcome, filteredSiteHit};`,
+)();
 
 test("Buy and patch filters add only the selected round-context samples", () => {
   const context = {"11.0|full": [18, 30], "11.0|eco": [2, 8], "11.1|full": [4, 10]};
@@ -29,6 +31,22 @@ test("Outcome filters sum wins and denominators only for matching rounds", () =>
   assert.deepEqual(filteredOutcome(outcomes, "11.0", "full"), [18, 30, 14, 41]);
   assert.deepEqual(filteredOutcome(outcomes, "11.0", null), [20, 38, 17, 51]);
   assert.equal(filteredOutcome(outcomes, "11.0", "pistol"), null);
+});
+
+test("Site-hit rows use the selected Buy bucket and preserve its counts", () => {
+  const context = {
+    full: [8, 20, 6, 48],
+    eco: [2, 10, 1, 70],
+  };
+
+  assert.deepEqual(filteredSiteHit(context, "full"), [8, 20, 6, 48]);
+  assert.deepEqual(filteredSiteHit(context, "eco"), [2, 10, 1, 70]);
+  assert.equal(filteredSiteHit(context, "pistol"), null);
+});
+
+test("Operator angle citations use O-number tags", () => {
+  const page = fs.readFileSync(path.resolve(__dirname, "../../src/carryover/site.py"), "utf8");
+  assert.match(page, /else if \(\/\^O\\\\d\+\$\/\.test\(tag\)\)/);
 });
 
 test("The complete inline report filter script remains valid JavaScript", () => {

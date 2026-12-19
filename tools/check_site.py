@@ -80,22 +80,36 @@ def problems(root: Path) -> list[str]:
                 out.append(f"{rel}: unexpected attack site-hit section")
             elif site_section is not None:
                 body = site_section.group(1)
-                rows = re.findall(r'<div class="sitehit-row">(.*?)</div>', body, re.S)
+                rows = re.findall(r'(<div class="sitehit-row"[^>]*>.*?</div>)', body, re.S)
                 for row in rows:
                     text_row = re.sub(r"<[^>]+>", " ", row)
                     if not re.search(r"\d+ of \d+ attack rounds", text_row):
                         out.append(f"{rel}: site-hit percentage lacks attack-round counts")
                     if not re.search(r"won \d+ of \d+.*?\(\d+%\)", text_row, re.I):
                         out.append(f"{rel}: site-hit win rate lacks round counts")
-                if "Counts all buy types" not in body:
-                    out.append(f"{rel}: site-hit buy scope is not stated")
+                    if 'data-sitebuy="' not in row:
+                        out.append(f"{rel}: site-hit row is missing Buy-filter counts")
+                if "Counts all buy types" in body:
+                    out.append(f"{rel}: site-hit section still claims all buy types are counted")
+            expected_review = kind != "roster"
+            for class_name, label in (("firstduels", "First duels"), ("pistols", "pistol sequence")):
+                found = re.search(fr'<section class="{class_name}">(.*?)</section>', text, re.S)
+                if expected_review and found is None:
+                    out.append(f"{rel}: {label} section is missing")
+                elif not expected_review and found is not None:
+                    out.append(f"{rel}: unexpected {label} section")
+                elif found is not None:
+                    body = found.group(1)
+                    visible = re.sub(r"<[^>]+>", " ", body)
+                    if re.search(r"\d+%", visible) and not re.search(r"\d+ of \d+", visible):
+                        out.append(f"{rel}: {label} percentages lack round counts")
         buy_summary = re.search(r'<p class="buy-note">(.*?)</p>', text)
         if buy_summary is not None:
             body = buy_summary.group(1)
             if len(re.findall(r'\d+/\d+ \(\d+%\)', body)) != len(re.findall(r'\d+%', body)):
                 out.append(f"{rel}: buy percentages lack team-round counts")
         for outcome in re.findall(r'<div class="outcome">(.*?)</div>', text):
-            if "too few rounds" not in outcome and not re.fullmatch(
+            if not any(text in outcome for text in ("too few rounds", "used in every round: nothing to compare")) and not re.fullmatch(
                     r"won \d+ of \d+ with it \(\d+%\) · \d+ of \d+ without \(\d+%\)", outcome):
                 out.append(f"{rel}: outcome percentages lack round counts")
         spots = len(re.findall(r'<g class="spot ', text))

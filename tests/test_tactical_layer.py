@@ -244,16 +244,17 @@ def test_spot_records_buy_context_and_round_outcomes(monkeypatch):
 
 def test_outcome_text_requires_eight_rounds_both_with_and_without():
     assert scout._outcome_text((18, 30, 14, 41)) == "won 18 of 30 with it (60%) · 14 of 41 without (34%)"
-    assert scout._outcome_text((3, 7, 8, 15)) == "too few rounds to compare"
-    assert scout._outcome_text((3, 10, 5, 7)) == "too few rounds to compare"
+    assert scout._outcome_text((3, 7, 8, 15)) == "too few rounds with it to compare"
+    assert scout._outcome_text((3, 10, 5, 7)) == "too few rounds without it to compare"
+    assert scout._outcome_text((3, 10, 5, 0)) == "used in every round: nothing to compare"
 
 
 def test_low_win_rate_adds_a_counter_caution_only_after_minimum_sample():
     spot = _spot(rounds=10, of_rounds=25, outcome={"11.0|full": [3, 10, 8, 15]})
     too_few = _spot(rounds=7, of_rounds=20, outcome={"11.0|full": [2, 7, 8, 13]})
 
-    assert "It has not held: they won 3 of 10 rounds with it." in scout._counter(spot, "defender")
-    assert "It has not held" not in scout._counter(too_few, "defender")
+    assert "They won only 3 of 10 rounds with it" in scout._counter(spot, "defender")
+    assert "They won only" not in scout._counter(too_few, "defender")
 
 
 def test_outcome_rows_show_counts_and_share_context_data():
@@ -264,7 +265,8 @@ def test_outcome_rows_show_counts_and_share_context_data():
     line = next(line for line in scout.facts(report)["lines"] if line.startswith("[1]"))
 
     assert "won 18 of 30 with it (60%) · 14 of 41 without (34%)" in row
-    assert "Rounds won with and without it: won 18 of 30" in line
+    assert "Outcome: won 18 of 30" in line
+    assert "Rounds without it include rounds where the player set up elsewhere." in "\n".join(scout.facts(report)["lines"])
     assert 'data-out="{&quot;11.0|full&quot;:[18,30,14,41]}' in row
     assert "Rounds won with and without it: a correlation, not a cause." in scout._key()
 
@@ -316,11 +318,12 @@ def test_site_hits_map_plant_zones_time_and_no_plant_win_rate(monkeypatch):
     result = utility.site_hits(plants, rounds, "lotus")
 
     assert result["total"] == 5
-    assert result["sites"] == [
+    assert [{key: value for key, value in site.items() if key != "by_buy"} for site in result["sites"]] == [
         {"zone": "A", "plants": 2, "share": 0.4, "t_med": 90.0, "won": 2},
         {"zone": "B", "plants": 1, "share": 0.2, "t_med": 90.0, "won": 0},
     ]
-    assert result["without"] == {"rounds": 2, "won": 1, "share": 0.4}
+    assert {key: value for key, value in result["without"].items() if key != "by_buy"} == {
+        "rounds": 2, "won": 1, "share": 0.4}
 
 
 def test_tactical_sections_and_assistant_facts_are_sample_counted(monkeypatch):
@@ -341,10 +344,11 @@ def test_tactical_sections_and_assistant_facts_are_sample_counted(monkeypatch):
     assert "Where the five stand at 0:20" in formation_html
     assert "2 of 5 rounds (40%) · won 1 of 2" in formation_html
     assert "Stacked: 3+ defenders on one site in 1 of 5 rounds" in formation_html
-    assert "Where they hit" in hit_html and "Counts all buy types" in hit_html
+    assert "Where they hit" in hit_html and "Counts all buy types" not in hit_html
+    assert 'data-sitebuy="{}"' in hit_html
     assert "Median 1:15 after the buy phase across 2 plants" in hit_html
-    assert "[F1] Formation A2 B2 Mid1: 2 of 5 defense rounds (40%); won 1 of 2." in facts
-    assert "[F5] Stacked: 3+ defenders on one site in 1 of 5 defense rounds" in facts
+    assert "[F1] Formation at 0:20 A2 B2 Mid1: 2 of 5 defense rounds (40%); won 1 of 2." in facts
+    assert "[F5] Stacked at 0:20: 3+ defenders on one site in 1 of 5 defense rounds" in facts
     assert "[H1] A plant: 2 of 5 attack rounds (40%); median 1:15 after the buy phase across 2 plants" in facts
     assert "[H0] No plant: 1 of 5 attack rounds (20%); won 0 of 1 (0%)." in facts
 

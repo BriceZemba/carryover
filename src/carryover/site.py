@@ -1148,7 +1148,7 @@ function showRow(tag) {  // a citation scrolls the report to that row and flashe
   const d = $("#report").contentDocument; if (!d) return;
   let el = null;
   if (/^\\d+$/.test(tag)) el = d.querySelector('.list .row[data-n="' + tag + '"]');
-  else if (/^A\\d+$/.test(tag)) el = d.querySelectorAll(".oprow.spot-row")[Number(tag.slice(1)) - 1];
+  else if (/^O\\d+$/.test(tag)) el = d.querySelectorAll(".oprow.spot-row")[Number(tag.slice(1)) - 1];
   else el = [...d.querySelectorAll("h2")].find(h => /Operator/.test(h.textContent));
   if (!el) return;
   const list = el.closest(".list");
