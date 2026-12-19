@@ -114,7 +114,7 @@ The report above is complete without AI. One **AI assistant** button opens a pan
 
 | | Defense, before any match | Defense, first-match agents | Attack, before any match | Attack, first-match agents |
 |---|---|---|---|---|
-| Team's main set-ups shown in the report | 25% (151 of 612) | 42% (254 of 612) | 26% (137 of 520) | 37% (194 of 520) |
+| Team's main set-ups shown in the report | 25% (151 of 612) | 42% (254 of 612) | 26% (136 of 520) | 37% (193 of 520) |
 | "Their own" set-ups (other teams use the spot in under 20% of their rounds) the team then used | 40% (50 of 124) | 77% (37 of 48) | 20% (15 of 74) | 62% (13 of 21) |
 
 - The gap is the agent: players often switch agents after a move (the agent keeps only 31% of its scouting value, above). The report therefore asks for the roster's agents and shows which figures apply.
