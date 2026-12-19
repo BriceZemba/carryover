@@ -281,7 +281,7 @@ def test_site_guard_requires_tactical_sections_and_counted_percentages(tmp_path)
     report.mkdir()
     path = report / "attack.html"
     path.write_text(
-        '<main data-kind="team" data-side="attacker"><section class="formations">'
+        '<main data-kind="team" data-side="defender"><section class="formations">'
         '<div class="formation-row">A2 B2 40% · won 2 of 5</div></section></main>',
         encoding="utf-8",
     )
@@ -289,10 +289,17 @@ def test_site_guard_requires_tactical_sections_and_counted_percentages(tmp_path)
     problems = check_site.problems(tmp_path)
 
     assert any("formation percentages or wins lack round counts" in problem for problem in problems)
+
+    path.write_text('<main data-kind="team" data-side="attacker"><section class="formations"></section></main>',
+                    encoding="utf-8")
+
+    problems = check_site.problems(tmp_path)
+
+    assert any("unexpected formation section on an attack report" in problem for problem in problems)
     assert any("attack site-hit section is missing" in problem for problem in problems)
 
     path.write_text(
-        '<main data-kind="team" data-side="attacker"><section class="formations"></section>'
+        '<main data-kind="team" data-side="attacker">'
         '<section class="sitehits"><p>Counts all buy types</p>'
         '<div class="sitehit-row"><b>[H1] A</b><span>2 of 5 attack rounds with a plant here (40%)</span>'
         '<span>Median 1:15 after buy phase · won 1 of 2 (50%)</span></div></section></main>',

@@ -61,9 +61,11 @@ def problems(root: Path) -> list[str]:
         else:
             kind, side = report_kind.groups()
             formation_section = re.search(r'<section class="formations">(.*?)</section>', text, re.S)
-            if formation_section is None:
+            if formation_section is None and side == "defender":
                 out.append(f"{rel}: formation section is missing")
-            else:
+            elif formation_section is not None and side == "attacker":
+                out.append(f"{rel}: unexpected formation section on an attack report")
+            elif formation_section is not None:
                 body = formation_section.group(1)
                 n_rows = body.count('<div class="formation-row">')
                 measured = len(re.findall(r'\d+ of \d+ rounds \(\d+%\)', body))

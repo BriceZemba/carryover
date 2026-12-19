@@ -650,6 +650,8 @@ def _lineups(r: Report, href: str, box) -> str:
 
 
 def _formation_section(r: Report) -> str:
+    if r.side != "defender":
+        return ""  # formations describe the defense; an attack report shows where they hit instead
     timestamp = f"0:{utility.FORMATION_T:02d}"
     head = f'<section class="formations"><h2>Where the five stand at {timestamp}</h2>'
     if r.kicker.startswith("New roster"):
@@ -1380,7 +1382,7 @@ def facts(r: Report) -> dict:
     buy_summary = _buy_distribution_text(r.buy_counts)
     if buy_summary:
         lines.append(buy_summary)
-        lines.append(f"Buy rules: pistol on rounds {utility.PISTOL_ROUNDS[0]} and {utility.PISTOL_ROUNDS[1]} and the first round of each overtime half; otherwise eco below "
+        lines.append(f"Buy rules: pistol on rounds {utility.PISTOL_ROUNDS[0]} and {utility.PISTOL_ROUNDS[1]}; otherwise eco below "
                      f"{utility.BUY_ECO} mean loadout, force below {utility.BUY_FULL}, full at or above {utility.BUY_FULL}. "
                      "Loadout is averaged across the team at freeze-end.")
     by_agent = {a["agent"]: a for a in r.agents}
@@ -1587,26 +1589,30 @@ def _buy_distribution_text(counts: dict[str, int]) -> str:
     if not total:
         return ""
     labels = {"full": "Full buy", "force": "Force", "eco": "Eco", "pistol": "Pistol", "unknown": "Unclassified"}
-    parts = [f"{labels[kind]} {count}/{total} ({count / total:.0%})" for kind, count in counts.items()]
+    parts = [f"{labels[kind]} {count}/{total} ({count / total:.0%})" for kind, count in counts.items()
+             if count or kind != "unknown"]
     return f"Buy type across {total} team-rounds: " + " · ".join(parts)
 
 
-def _team_tactical_sections(map_name: str, team_id: str, include_site_hits: bool) -> tuple[dict, dict | None]:
+def _team_tactical_sections(map_name: str, team_id: str, side: str,
+                            series: set[str]) -> tuple[dict | None, dict | None]:
+    """Defense formations on a defense report, site hits on an attack report, over the report's own series."""
     team_rounds = utility.team_rounds(map_name)
-    mine = team_rounds[team_rounds.team_id.astype(str) == str(team_id)] if not team_rounds.empty else team_rounds
-    defense = mine[mine.side == "defender"] if not mine.empty else mine
-    samples = utility.defender_samples(map_name)
-    if not samples.empty:
-        samples = samples[samples.team_id.astype(str) == str(team_id)]
-    formation = utility.formations(samples, defense, map_name)
-    site_hits = None
-    if include_site_hits:
-        attack = mine[mine.side == "attacker"] if not mine.empty else mine
-        plants = utility.plant_actions(map_name)
-        if not plants.empty:
-            plants = plants[plants.team_id.astype(str) == str(team_id)]
-        site_hits = utility.site_hits(plants, attack, map_name)
-    return formation, site_hits
+    mine = (team_rounds[(team_rounds.team_id.astype(str) == str(team_id))
+                        & team_rounds.series_id.astype(str).isin({str(s) for s in series})]
+            if not team_rounds.empty else team_rounds)
+    if side == "defender":
+        defense = mine[mine.side == "defender"] if not mine.empty else mine
+        samples = utility.defender_samples(map_name)
+        if not samples.empty:
+            samples = samples[(samples.team_id.astype(str) == str(team_id))
+                              & samples.series_id.astype(str).isin({str(s) for s in series})]
+        return utility.formations(samples, defense, map_name), None
+    attack = mine[mine.side == "attacker"] if not mine.empty else mine
+    plants = utility.plant_actions(map_name)
+    if not plants.empty:
+        plants = plants[plants.team_id.astype(str) == str(team_id)]
+    return None, utility.site_hits(plants, attack, map_name)
 
 
 def _agents(pr: pd.DataFrame, own: list[Spot]) -> list[dict]:
@@ -1658,8 +1664,7 @@ def method_notes(word: str = "defense or attack") -> list[str]:
         f"within {utility.FORMATION_WINDOW}s on either side. Non-site zones count as rotating. The sample time is "
         "after the buy phase, not from the game-start event.",
         f"Buy type uses the team's mean loadout at freeze-end: pistol on rounds {utility.PISTOL_ROUNDS[0]} and "
-        f"{utility.PISTOL_ROUNDS[1]} and the first round of each "
-        f"overtime half; otherwise eco below {utility.BUY_ECO}, force below {utility.BUY_FULL}, and full at or above "
+        f"{utility.PISTOL_ROUNDS[1]} (overtime rounds are classified by loadout); otherwise eco below {utility.BUY_ECO}, force below {utility.BUY_FULL}, and full at or above "
         f"{utility.BUY_FULL}.",
         "Attack plant zones use the planter's measured position. Plant times are measured from the end of the buy phase; "
         "the site-hit section counts all buy types.",
@@ -1691,8 +1696,10 @@ def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender"
     word = utility.SIDES[side]
     place = _spot_place_text(s)
     at = place if s.ability in utility.THROWN_PLACED else f"at {place}"
-    own_lead = bool(established_own) and top.layer == "own"
-    rate = f" (league here {top.league_rate:.0%})" if top.league_rate is not None else ""
+    own_lead = top.layer == "own"
+    marks = ([f"league here {top.league_rate:.0%}"] if top.league_rate is not None else []) + (
+        [f"{s.series} series, thin evidence"] if s.series < THIN_SERIES else [])
+    rate = f" ({'; '.join(marks)})" if marks else ""
     label = f"Their own: expect {s.agent.title()}'s {s.label} {at}" if own_lead else (
         f"Expect {s.agent.title()}'s {s.label} {at}")
     lead = (f"{label}: {subject} set it in {s.rounds} of {s.of_rounds} {word} rounds with {s.agent.title()} "
@@ -1725,11 +1732,6 @@ def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender"
         note += (f" Their most used set-up is a league standard: {most_used.spot.agent.title()}'s "
                  f"{most_used.spot.label} {standard_at}, {most_used.spot.rounds} of {most_used.spot.of_rounds} "
                  f"rounds{standard_rate}.")
-    if own and not established_own and top.layer == "own":
-        location = _spot_place_text(top.spot)
-        at_location = location if top.spot.ability in utility.THROWN_PLACED else f"at {location}"
-        note += (f" Their best own set-up is {top.spot.agent.title()}'s {top.spot.label} {at_location} "
-                 f"({top.spot.series} series, thin evidence).")
     return lead, note.strip()
 
 
@@ -1764,7 +1766,7 @@ def team_report(team: str, map_name: str, before: str | None = None, after: str 
         note = ("Self-scouting: this is what an opponent's analyst reads from our matches. The higher the share, the "
                 "more predictable we are; the lines under each set-up are what an opponent may try. " + note).strip()
     n_own = sum(it.layer == "own" for it in items)
-    formation_data, site_hit_data = _team_tactical_sections(map_name, team_id, side == "attacker")
+    formation_data, site_hit_data = _team_tactical_sections(map_name, team_id, side, set(pr.series_id.astype(str)))
     return Report(
         kicker="Self-scouting" if self_scout else "Opponent scouting", title=name, self_scout=self_scout,
         subtitle=f"{map_name.title()}, {word} side. Placeable utility, repeated lineups and Operator {period}, {_span(pr)}.",

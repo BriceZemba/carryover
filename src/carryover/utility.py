@@ -80,7 +80,7 @@ MIN_SPOT_ROUNDS = 3
 OWN_MAX_LEAGUE = 0.20
 BUY_ECO = 2000  # mean team loadout below this value is an eco round
 BUY_FULL = 3900  # mean team loadout at or above this value is a full buy
-PISTOL_ROUNDS = (1, 13, 25)  # first round of each regulation half and the first overtime half
+PISTOL_ROUNDS = (1, 13)  # first round of each half; overtime rounds give every player the same credits, so they are not pistols
 BUY_TYPES = ("full", "force", "eco", "pistol")  # order used in report filters and distributions
 OUTCOME_MIN = 8  # minimum rounds both with and without a habit before comparing win rates
 OUTCOME_HELD = 0.40  # below this win share, counter ideas say the set-up has not held
@@ -158,9 +158,7 @@ def _vod(r: pd.DataFrame, top: int = 4) -> list[dict]:
 
 def buy_type(round_number: int, loadout: float | None) -> str:
     """Classify a team-round by mean freeze-end loadout, with half-start rounds marked pistol."""
-    n = int(round_number)
-    overtime_start = PISTOL_ROUNDS[-1]
-    if n in PISTOL_ROUNDS or (n >= overtime_start and (n - overtime_start) % 2 == 0):
+    if int(round_number) in PISTOL_ROUNDS:
         return "pistol"
     if loadout is None or pd.isna(loadout):
         return ""

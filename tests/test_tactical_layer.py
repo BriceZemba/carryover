@@ -180,8 +180,8 @@ def test_buy_type_boundaries_and_first_rounds_of_halves():
 
     assert classify(1, 10000) == "pistol"
     assert classify(13, 10000) == "pistol"
-    assert classify(25, 10000) == "pistol"
-    assert classify(27, 10000) == "pistol"
+    assert classify(25, 5600) == "full"  # overtime: every player gets the same credits
+    assert classify(27, 1500) == "eco"
     assert classify(2, 1999) == "eco"
     assert classify(2, 2000) == "force"
     assert classify(2, 3899) == "force"
@@ -379,3 +379,29 @@ def test_site_guard_accepts_rendered_attack_tactics_with_sample_sizes(tmp_path, 
     (report_dir / "attack.html").write_text(scout.render(report), encoding="utf-8")
 
     assert _check_site().problems(tmp_path) == []
+
+def test_formations_and_site_hits_use_only_the_report_series_and_side(monkeypatch):
+    rounds = pd.DataFrame([
+        {"series_id": s, "game_id": s + "g", "round": n, "team_id": "t1", "side": side, "won": True}
+        for s in ("old", "new") for n in (2, 3) for side in ("defender", "attacker")
+    ])
+    samples = pd.DataFrame([
+        {"series_id": s, "game_id": s + "g", "round": n, "player_id": f"p{k}", "team_id": "t1", "x": 0, "y": 0}
+        for s in ("old", "new") for n in (2, 3) for k in range(5)
+    ])
+    plants = pd.DataFrame([
+        {"series_id": s, "game_id": s + "g", "round": 2, "team_id": "t1", "t": 50.0, "x": 0, "y": 0}
+        for s in ("old", "new")
+    ])
+    monkeypatch.setattr(utility, "team_rounds", lambda map_name: rounds)
+    monkeypatch.setattr(utility, "defender_samples", lambda map_name: samples)
+    monkeypatch.setattr(utility, "plant_actions", lambda map_name: plants)
+    monkeypatch.setattr(utility.maps, "callout", lambda map_name, x, y, **kw: "A Site")
+
+    formation, hits = scout._team_tactical_sections("lotus", "t1", "defender", {"new"})
+    assert hits is None
+    assert formation["total"] == 2 and formation["top"][0]["rounds"] == 2
+
+    formation, hits = scout._team_tactical_sections("lotus", "t1", "attacker", {"new"})
+    assert formation is None
+    assert hits["total"] == 2 and hits["sites"][0]["plants"] == 1

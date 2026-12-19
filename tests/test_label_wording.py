@@ -34,7 +34,8 @@ def test_lead_marks_a_chosen_two_series_agent_as_thin_evidence():
 
     lead, note = scout._lead("Team X", "haven", [item], agent_series={"cypher": 4})
 
-    assert "Their best own set-up is Cypher's Cyber Cage thrown from C Site (2 series, thin evidence)" in note
+    assert lead.startswith("Their own: expect Cypher's Cyber Cage thrown from C Site")
+    assert "2 series, thin evidence" in lead
 
 
 def test_lead_prefers_an_agent_with_three_series_over_a_higher_scoring_thin_setup():
