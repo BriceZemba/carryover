@@ -159,17 +159,21 @@ def _items(own: list[Spot], league: list[Spot], casts: pd.DataFrame | None = Non
             ref_count, ref_total = ((reference.rounds, reference.of_rounds)
                                     if reference is not None else (rate_count, rate_total))
             if layer == "standard" and reference is not None:
-                use = f"league uses it in {ref_count} of {ref_total} rounds there ({ref_rate:.0%})" if ref_total else "league set-up"
-                reason = (f"Standard: same line as the league's wall at {reference.callout} ({distance:.0f} m, "
-                          f"{degrees:.0f} degrees; {use})" if s.ability in utility.WALL_LINES else
-                          f"Standard: {distance:.0f} m from the league's {reference.label} at {reference.callout} ({use})")
+                use = (f"set in {ref_rate:.0%} of league rounds ({ref_count} of {ref_total})"
+                       if ref_total else "a league set-up")
+                spot_rate = f"; league at this exact spot {rate:.0%}" if rate is not None else ""
+                reason = (f"Standard: same wall as the league's at {reference.callout}, {distance:.0f} m and "
+                          f"{degrees:.0f}° apart, {use}{spot_rate}" if s.ability in utility.WALL_LINES
+                          and degrees is not None else
+                          f"Standard: {distance:.0f} m from the league's usual {reference.label} at "
+                          f"{reference.callout}, {use}{spot_rate}")
             elif layer == "standard":
                 rate_text = f"{rate:.0%}" if rate is not None else "not measured"
                 reason = f"Standard: league here {rate_text} ({rate_count} of {rate_total} rounds)"
             elif reference is not None:
                 rate_text = f"{rate:.0%}" if rate is not None else "not measured"
-                reason = (f"Their own: nearest league {reference.label} {distance:.0f} m away; league here "
-                          f"{rate_text} ({rate_count} of {rate_total} rounds)")
+                reason = (f"Their own: the nearest league {reference.label} listed is at {reference.callout}, "
+                          f"{distance:.0f} m away; league here {rate_text} ({rate_count} of {rate_total} rounds)")
             else:
                 rate_text = f"{rate:.0%}" if rate is not None else "not measured"
                 reason = (f"Their own: no league {s.label} listed on this map and side; league here "
@@ -194,16 +198,18 @@ def _display_spot(item: Item) -> Spot:
 def _item_reason(item: Item) -> str:
     if item.reason:
         return item.reason
+    rate = _league_rate_phrase(item)
+    tail = f"; {rate}" if rate else ""
     if item.layer == "standard" and item.reference is not None:
         distance = item.distance_m or 0
-        return f"Standard: {distance:.0f} m from the league's {item.reference.label} at {item.reference.callout}"
+        return f"Standard: {distance:.0f} m from the league's usual {item.reference.label} at {item.reference.callout}{tail}"
     if item.layer == "standard":
-        rate = f"{item.league_rate:.0%}" if item.league_rate is not None else "not measured"
-        return f"Standard: league here {rate} ({item.rate_count} of {item.rate_total} rounds)"
+        return f"Standard: {rate or 'league rate not measured'}"
     if item.reference is not None:
         distance = item.distance_m or 0
-        return f"Their own: nearest league {item.reference.label} {distance:.0f} m away"
-    return f"Their own: no league {item.spot.label} listed on this map and side"
+        return (f"Their own: the nearest league {item.reference.label} listed is at {item.reference.callout}, "
+                f"{distance:.0f} m away{tail}")
+    return f"Their own: no league {item.spot.label} listed on this map and side{tail}"
 
 
 def _league_rate_phrase(item: Item) -> str:
@@ -891,10 +897,14 @@ def _pistol_formation_text(data: dict) -> str:
     total = int(data.get("rounds", 0))
     repeated = {name: count for name, count in data.get("formations", {}).items() if count >= 2}
     if repeated:
-        return "Pistol formations at 0:10: " + ", ".join(f"{name} in {count} of {total}" for name, count in repeated.items())
+        rest = total - sum(repeated.values())
+        text = (f"Pistol formations at 0:{utility.FORMATION_T:02d}: "
+                + ", ".join(f"{name} in {count} of {total}" for name, count in repeated.items()))
+        return text + (f"; the other {rest} did not repeat." if rest > 0 else ".")
     sites = data.get("most_sites", {})
-    order = ("C", "A", "B", "tied")
-    parts = [f"on {name} in {sites[name]} of {total} pistol rounds" for name in order[:-1] if sites.get(name)]
+    ranked = sorted((name for name in ("A", "B", "C") if sites.get(name)), key=lambda name: (-sites[name], name))
+    parts = [f"on {name} in {sites[name]} of {total} pistol rounds" if i == 0 else f"on {name} in {sites[name]}"
+             for i, name in enumerate(ranked)]
     if sites.get("tied"):
         parts.append(f"tied in {sites['tied']} of {total}")
     return "No formation repeated; most defenders " + (", ".join(parts) or "had no site samples") + "."
@@ -967,15 +977,14 @@ def _rows(r: Report) -> str:
                "standard": f'<span class="tag std" title="{TAG_HELP["standard"]}">Standard</span>',
                "league": f'<span class="tag ref" title="{TAG_HELP["league"]}">League</span>'}[it.layer]
         who = "" if it.layer == "league" else " · " + " / ".join(s.players)
-        league_here = (f" · league here: {it.league_rate:.0%}"
-                       if it.layer != "league" and it.league_rate is not None else "")
+        league_here = ""  # the reason line under the place carries the league rate
         display_spot = _display_spot(it)
-        location = _spot_place_text(display_spot, it.layer, it.league_rate)
+        location = _spot_place_text(display_spot, it.layer)
         thin = _thin_badge(s.series, "series")
         num = (f'<span class="num ringed">{it.n}</span>' if it.layer == "league"
                else f'<span class="num f{FAMILIES.index(s.family)}">{it.n}</span>')
         counter = (f'<div class="counter"><b>{"What an opponent may try" if r.self_scout else "Counter idea"}:</b> '
-                   f'{html.escape(_counter(_display_spot(it), r.side, it.layer, it.league_rate))}</div>'
+                   f'{html.escape(_counter(_display_spot(it), r.side, it.layer))}</div>'
                    if it.layer != "league" else "")
         reason = (f'<div class="reason">{html.escape(_item_reason(it))}</div>' if it.layer != "league" else "")
         plant = (f'<div class="plant-line">{html.escape(_plant_line(s.plants))}</div>'
@@ -1731,7 +1740,7 @@ def facts(r: Report) -> dict:
         outcome = None
         if it.layer != "league":
             line += (f" {'What an opponent may try' if r.self_scout else 'Counter idea'} (a suggestion, not a tested "
-                     f"play): {_counter(display_spot, r.side, it.layer, it.league_rate)}")
+                     f"play): {_counter(display_spot, r.side, it.layer)}")
             outcome = _overall_outcome(s.outcome)
             if r.side == "attacker" and s.plants:
                 line += " " + _plant_line(s.plants) + "."
@@ -2038,6 +2047,9 @@ def _roster_coverage(ids: list[str], names: dict[str, str], pr: pd.DataFrame, ma
         rows = pr[pr.player_id.astype(str) == str(player_id)] if "player_id" in pr else pr.iloc[0:0]
         player_name = str(names.get(player_id, player_id))
         agents = sorted(set(rows.agent.astype(str)) - {""}, key=str.casefold) if not rows.empty else []
+        if selected_agents:  # the report covers only the chosen agents
+            chosen = {agent.strip().casefold() for agent in selected_agents}
+            agents = [agent for agent in agents if agent.casefold() in chosen]
         if agents:
             covered.append(f"{player_name} ({', '.join(agent.title() for agent in agents)})")
             used_agents.update(agent.casefold() for agent in agents)
@@ -2049,7 +2061,9 @@ def _roster_coverage(ids: list[str], names: dict[str, str], pr: pd.DataFrame, ma
         no_history = " and ".join(missing)
         candidates = [agent.strip().lower() for agent in (selected_agents or [])
                       if agent.strip().lower() not in used_agents]
-        hint = f": for {', '.join(agent.title() for agent in candidates)}, read the grey league set-ups" if candidates else ": read the grey league set-ups"
+        named = [agent.title() for agent in candidates]
+        agents_text = ", ".join(named[:-1]) + " and " + named[-1] if len(named) > 1 else "".join(named)
+        hint = f": for {agents_text}, read the grey league set-ups" if candidates else ": read the grey league set-ups"
         line += f". None for {no_history}{hint}."
     else:
         line += "."
@@ -2061,7 +2075,7 @@ def _round_wins_kpi(pr: pd.DataFrame, league_pr: pd.DataFrame, map_name: str, si
     league_won, league_total = utility.rounds_won(league_pr, map_name)
     own_rate = won / total if total else 0.0
     league_rate = league_won / league_total if league_total else 0.0
-    note = f"{own_rate:.0%} ({won} of {total}); league {utility.SIDES[side]} here {league_rate:.0%} ({league_won} of {league_total})"
+    note = f"{own_rate:.0%}; league {utility.SIDES[side]} here {league_rate:.0%} ({league_won} of {league_total})"
     return f"{won} of {total}", f"{utility.SIDES[side].title()} rounds won", note
 
 
@@ -2168,7 +2182,8 @@ def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender"
     if top.layer == "own":
         rate_note = f" ({_league_rate_phrase(top)})" if top.league_rate is not None else ""
         if has_inline_rate:
-            note = f"Other teams rarely throw it from that spot{rate_note}; where it lands varies."
+            note = (f"Other teams rarely throw it from that spot: {top.rate_count} of {top.rate_total} league "
+                    f"rounds with {s.agent.title()}." if top.rate_total else "Other teams rarely throw it from that spot.")
         else:
             note = f"Other teams rarely set it there{rate_note}, so general preparation would miss it."
         if count:

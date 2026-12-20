@@ -106,8 +106,8 @@ def test_rows_and_facts_show_league_rate_and_own_tooltip():
     rows = scout._rows(report)
     facts = scout.facts(report)["lines"]
 
-    assert "league here: 5%" in rows
-    assert "league here: 30%" in rows
+    assert "league here 5%" in rows
+    assert "Standard: league here 30%" in rows
     assert 'title="Other teams set it within 6 m in 5% of their rounds with this agent"' in rows
     assert "set it here in under 20% of their rounds" in scout._key()
     assert any(line.startswith("[1]") and "league here 5%" in line for line in facts)

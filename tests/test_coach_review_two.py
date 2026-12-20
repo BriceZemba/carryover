@@ -29,7 +29,8 @@ def test_setup_reasons_explain_distance_wall_match_and_use_league_names(monkeypa
 
     assert item.layer == "standard"
     assert item.reference is far and item.distance_m == 5
-    assert item.reason == "Standard: 5 m from the league's Shear at A Stairs (league uses it in 18 of 100 rounds there (18%))"
+    assert item.reason == ("Standard: 5 m from the league's usual Shear at A Stairs, set in 18% of league rounds (18 of 100); "
+                           "league at this exact spot 13%")
     assert "A Stairs" in row and "C Site" not in row
     assert item.spot.x == 1000
 
@@ -39,8 +40,8 @@ def test_setup_reasons_explain_distance_wall_match_and_use_league_names(monkeypa
     wall_item = scout._items([wall], [league_wall], pd.DataFrame(), pd.DataFrame())[0]
 
     assert wall_item.layer == "standard"
-    assert "same line as the league's wall at B Main (9 m, 6 degrees" in wall_item.reason
-    assert "3 of 20 rounds there (15%)" in wall_item.reason
+    assert "same wall as the league's at B Main, 9 m and 6° apart" in wall_item.reason
+    assert "set in 15% of league rounds (3 of 20)" in wall_item.reason
     assert scout._display_spot(wall_item).callout == "B Main"
     assert scout._display_spot(wall_item).x == wall.x
 
@@ -58,7 +59,7 @@ def test_setup_reasons_cover_rate_only_and_own_with_or_without_a_reference(monke
     own_with_reference = scout._items([mine], [far], pd.DataFrame(), pd.DataFrame())[0]
     assert own_with_reference.layer == "own"
     assert own_with_reference.reference is far
-    assert "nearest league Shear 50 m away" in own_with_reference.reason
+    assert "the nearest league Shear listed is at A Main, 50 m away" in own_with_reference.reason
     assert "league here 11% (11 of 100 rounds)" in own_with_reference.reason
 
     own_without_reference = scout._items([mine], [], pd.DataFrame(), pd.DataFrame())[0]
@@ -153,11 +154,24 @@ def test_pistol_defense_aggregate_reports_site_tie_in_text_and_facts():
               "most_sites": {"C": 3, "A": 2, "B": 1, "tied": 1},
               "after_won": {"rounds": 0, "buys": {}}, "after_lost": {"rounds": 0, "buys": {}}}
     report = scout.Report("Opponent scouting", "X", "Lotus", "lotus", [], [], [], "", "", pistol=pistol)
-    expected = "No formation repeated; most defenders on C in 3 of 7 pistol rounds, on A in 2 of 7 pistol rounds, " \
-               "on B in 1 of 7 pistol rounds, tied in 1 of 7."
+    expected = "No formation repeated; most defenders on C in 3 of 7 pistol rounds, on A in 2, on B in 1, tied in 1 of 7."
 
     assert expected in scout._pistol_section(report)
     assert expected in "\n".join(scout.facts(report)["lines"])
+
+
+def test_pistol_defense_lists_repeated_formations_and_the_rest():
+    pistol = {"rounds": 7, "won": 2, "formations": {"A1 B3 C1": 4, "A2 C3": 1, "A1 B2 C2": 1, "C5": 1},
+              "most_sites": {}, "after_won": {"rounds": 0, "buys": {}}, "after_lost": {"rounds": 0, "buys": {}}}
+
+    assert scout._pistol_formation_text(pistol) == "Pistol formations at 0:10: A1 B3 C1 in 4 of 7; the other 3 did not repeat."
+
+
+def test_pistol_defense_orders_sites_by_count():
+    pistol = {"rounds": 5, "formations": {}, "most_sites": {"A": 1, "B": 3, "tied": 1}}
+
+    assert scout._pistol_formation_text(pistol) == ("No formation repeated; most defenders on B in 3 of 5 pistol rounds, "
+                                                    "on A in 1, tied in 1 of 5.")
 
 
 def test_roster_coverage_names_history_agents_and_missing_agents():
@@ -165,6 +179,7 @@ def test_roster_coverage_names_history_agents_and_missing_agents():
     pr = pd.DataFrame([
         {"player_id": "p1", "agent": "omen"}, {"player_id": "p2", "agent": "viper"},
         {"player_id": "p3", "agent": "viper"}, {"player_id": "p3", "agent": "vyse"},
+        {"player_id": "p3", "agent": "cypher"}, {"player_id": "p4", "agent": "jett"},
     ])
 
     coverage = scout._roster_coverage(list(names), names, pr, "lotus", "defender",
@@ -172,7 +187,7 @@ def test_roster_coverage_names_history_agents_and_missing_agents():
 
     assert coverage.startswith("History on Lotus defense for 3 of 5 players:")
     assert "gia (Omen), sarie (Viper), yunie (Viper, Vyse)" in coverage
-    assert "None for marceline and leelee: for Fade, Neon, read the grey league set-ups." in coverage
+    assert "None for marceline and leelee: for Fade and Neon, read the grey league set-ups." in coverage
 
 
 def test_round_wins_kpi_shows_counts_for_subject_and_league(monkeypatch):
@@ -181,7 +196,7 @@ def test_round_wins_kpi_shows_counts_for_subject_and_league(monkeypatch):
 
     tile = scout._round_wins_kpi(pd.DataFrame(), pd.DataFrame(), "lotus", "defender")
 
-    assert tile == ("33 of 71", "Defense rounds won", "46% (33 of 71); league defense here 48% (48 of 100)")
+    assert tile == ("33 of 71", "Defense rounds won", "46%; league defense here 48% (48 of 100)")
 
 
 def test_round_wins_kpi_grid_uses_responsive_and_print_columns():
