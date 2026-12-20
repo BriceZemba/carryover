@@ -92,6 +92,14 @@ FORMATION_T = 10  # seconds after the buy phase to sample a defender's position
 FORMATION_WINDOW = 5  # seconds either side of FORMATION_T accepted for a formation sample
 ROTATION_T = 30  # seconds after the buy phase for the second defense-position sample
 OP_TEAM_MIN_ROUNDS = 20  # minimum team-rounds for an Operator league reference
+EXEC_MIN_PLANTS = 5  # plants at a site needed before an execute pattern is described
+EXEC_WINDOW = 25  # seconds before the plant included in an execute pattern
+EXEC_MIN_SHARE = 0.40  # share of site plants required for an execute ability pair
+EXEC_TOP = 6  # maximum execute ability pairs listed for one site
+EXEC_BUYS = ("full", "force")  # buys included in execute summaries
+RETAKE_ALIVE = 3  # defenders alive at the plant for the higher retake band
+POSTPLANT_ALIVE = 4  # attackers alive at the plant for the higher post-plant band
+BUY_PHASE_S = 45  # discard ultimate timestamps earlier than 45 seconds before the round
 FORMATION_TOP = 4  # distinct defence formations listed in the report
 FORMATION_STACK = 3  # defenders on one site required to count a round as stacked
 TIME_BANDS = [(-1e9, 0, "Buy phase"), (0, 20, "0-20 s"), (20, 40, "20-40 s"), (40, 1e9, "40 s+")]
@@ -323,6 +331,345 @@ def plant_actions(map_name: str) -> pd.DataFrame:
            and a.actor_lag = 0 and a.actor_x is not null and a.actor_y is not null
     """
     return habits._con().execute(q, [map_name]).df()
+
+
+@lru_cache(maxsize=12)
+def all_casts(map_name: str, side: str = "defender") -> pd.DataFrame:
+    """All measured casts on a map and side, joined to their team and agent context."""
+    tag = hashlib.sha1(b"all-casts-ultimate-v1").hexdigest()[:8]
+    path = habits._derived_path(f"{SIDES[side]}_all_casts_{map_name}_{tag}")
+    if not path.exists():
+        q = f"""
+        select c.series_id, c.game_id, c.round, c.t, c.player_id, c.ability, c.slot, c.x, c.y,
+               c.view_x, c.view_y, pr.team_id, pr.side, pr.agent
+          from {habits._src('casts')} c
+          join read_parquet('{habits._derived_path('player_rounds').as_posix()}') pr
+               using (series_id, game_id, round, player_id)
+         where pr.map = ? and pr.side = ? and c.quality = 'ok' and c.round is not null
+        """
+        habits._con().execute(q, [map_name, side]).df().to_parquet(path, index=False)
+    return pd.read_parquet(path)
+
+
+@lru_cache(maxsize=8)
+def defuse_actions(map_name: str) -> pd.DataFrame:
+    """Defuse events joined to the acting player's team and side."""
+    path = habits._derived_path(f"defuse_actions_{map_name}_v1")
+    if not path.exists():
+        q = f"""
+        select a.series_id, a.game_id, a.round, a.t, a.actor_id as player_id,
+               pr.team_id, pr.side
+          from {habits._src('actions')} a
+          join read_parquet('{habits._derived_path('player_rounds').as_posix()}') pr
+            on pr.series_id = a.series_id and pr.game_id = a.game_id and pr.round = a.round
+           and pr.player_id = a.actor_id
+         where pr.map = ? and a.kind = 'defuse' and a.actor_id is not null
+        """
+        habits._con().execute(q, [map_name]).df().to_parquet(path, index=False)
+    return pd.read_parquet(path)
+
+
+def _plant_events(plants: pd.DataFrame, map_name: str) -> pd.DataFrame:
+    """One measured plant event per round, with its aggregate site zone."""
+    keys = ["series_id", "game_id", "round"]
+    columns = [*keys, "team_id", "t", "zone"]
+    if plants.empty or not set(keys + ["t", "x", "y"]).issubset(plants.columns):
+        return pd.DataFrame(columns=columns)
+    events = plants.dropna(subset=["t", "x", "y"]).copy()
+    events["t"] = pd.to_numeric(events.t, errors="coerce")
+    events = events.dropna(subset=["t"]).sort_values("t", kind="stable")
+    event_keys = [*keys, "team_id"] if "team_id" in events else keys
+    events = events.drop_duplicates(event_keys, keep="first")
+    plant_zones = round_plants(events, map_name)
+    if plant_zones.empty:
+        return pd.DataFrame(columns=columns)
+    if "team_id" not in events:
+        events["team_id"] = ""
+        plant_zones["team_id"] = ""
+        event_keys = [*keys, "team_id"]
+    events = events[event_keys + ["t"]].merge(plant_zones.rename(columns={"plant": "zone"}),
+                                               on=event_keys, how="inner")
+    if "team_id" not in events:
+        events["team_id"] = ""
+    return events[[*keys, "team_id", "t", "zone"]].reset_index(drop=True)
+
+
+def _round_keys(frame: pd.DataFrame, *, team: bool = False) -> list[str]:
+    keys = [key for key in ("series_id", "game_id", "round") if key in frame]
+    if team and "team_id" in frame:
+        keys.append("team_id")
+    return keys
+
+
+def _eligible_exec_rounds(rounds: pd.DataFrame) -> pd.DataFrame:
+    if rounds.empty or "buy" not in rounds:
+        return rounds.iloc[0:0].copy()
+    return rounds[rounds.buy.isin(EXEC_BUYS)].copy()
+
+
+def executes(plants: pd.DataFrame, casts: pd.DataFrame, rounds: pd.DataFrame, map_name: str,
+             league_plants: pd.DataFrame | None = None, league_casts: pd.DataFrame | None = None,
+             league_pr: pd.DataFrame | None = None) -> dict:
+    """Describe repeated full-buy and force casts in the 25 seconds before each attack plant."""
+    output = {"sites": [], "too_few": []}
+    own_rounds = _eligible_exec_rounds(rounds)
+    if own_rounds.empty:
+        return output
+    keys = _round_keys(own_rounds, team=True)
+    planted = _plant_events(plants, map_name)
+    if "team_id" in keys and "team_id" not in planted:
+        return output
+    planted = planted.merge(own_rounds[keys + ["buy"]].drop_duplicates(keys), on=keys, how="inner")
+    planted = planted[planted.buy.isin(EXEC_BUYS)]
+    if planted.empty:
+        return output
+    events = casts.copy()
+    if not events.empty and set(keys).issubset(events.columns):
+        events = events.merge(planted[keys].drop_duplicates(), on=keys, how="inner")
+    if not events.empty and {"t", "agent", "ability"}.issubset(events.columns):
+        events["t"] = pd.to_numeric(events.t, errors="coerce")
+        events = events.dropna(subset=["t"])
+        events = events[events.t >= 0]
+    else:
+        events = events.iloc[0:0].copy()
+
+    league_events = _plant_events(league_plants if league_plants is not None else plants, map_name)
+    league_rounds = league_pr if league_pr is not None else pd.DataFrame()
+    league_cast_rows = league_casts if league_casts is not None else pd.DataFrame()
+    if not league_rounds.empty and "buy" in league_rounds:
+        league_rounds = _eligible_exec_rounds(league_rounds)
+
+    for zone_name, site in planted.groupby("zone", sort=True):
+        site = site.sort_values("t", kind="stable").drop_duplicates(keys)
+        total = len(site)
+        if total < EXEC_MIN_PLANTS:
+            output["too_few"].append({"zone": str(zone_name), "plants": total})
+            continue
+        window = events.merge(site[keys + ["t"]].rename(columns={"t": "plant_t"}), on=keys, how="inner")
+        if not window.empty:
+            window = window[(window.t >= window.plant_t - EXEC_WINDOW) & (window.t <= window.plant_t)].copy()
+        round_keys = _round_keys(site, team=True)
+        pair_rounds = []
+        if not window.empty:
+            pair_keys = [*round_keys, "agent", "ability"]
+            first = (window.sort_values("t", kind="stable").drop_duplicates(pair_keys, keep="first"))
+            first["before"] = first.plant_t - first.t
+            for (agent, ability), group in first.groupby(["agent", "ability"], sort=True):
+                count = len(group[round_keys].drop_duplicates())
+                if count / total < EXEC_MIN_SHARE:
+                    continue
+                names = [maps.callout(map_name, row.x, row.y) for row in group.itertuples()]
+                name_counts = pd.Series(names, dtype=str).value_counts()
+                callout = sorted(name_counts.index, key=lambda value: (-int(name_counts[value]), value.casefold()))[0]
+                pair_rounds.append({"agent": str(agent), "ability": str(ability), "count": count,
+                                    "total": total, "share": count / total,
+                                    "median_before": float(group.before.median()), "callout": callout,
+                                    "league": _execute_league_rate(str(agent), str(ability), zone_name, map_name,
+                                                                     league_events, league_cast_rows, league_rounds)})
+        pair_rounds.sort(key=lambda pair: (-pair["median_before"], pair["agent"].casefold(),
+                                           pair["ability"].casefold()))
+        pairs = pair_rounds[:EXEC_TOP]
+        listed = {(pair["agent"], pair["ability"]): pair for pair in pairs}
+        opening = {key: 0 for key in listed}
+        if pairs and not window.empty:
+            selected = window[window.apply(lambda row: (str(row.agent), str(row.ability)) in listed,
+                                           axis=1)].copy()
+            sort_rank = {(pair["agent"], pair["ability"]): i for i, pair in enumerate(pairs)}
+            selected["_pair_rank"] = [sort_rank[(str(agent), str(ability))]
+                                       for agent, ability in zip(selected.agent, selected.ability)]
+            first_each = (selected.sort_values([*round_keys, "t", "_pair_rank"], kind="stable")
+                          .drop_duplicates(round_keys, keep="first"))
+            for row in first_each.itertuples():
+                opening[(str(row.agent), str(row.ability))] += 1
+        calls = [{"agent": agent, "ability": ability, "count": count}
+                 for (agent, ability), count in opening.items()]
+        calls.sort(key=lambda call: (-call["count"],
+                                     -listed[(call["agent"], call["ability"])]["median_before"],
+                                     call["agent"].casefold(), call["ability"].casefold()))
+        output["sites"].append({"zone": str(zone_name), "plants": total, "pairs": pairs,
+                                "opening_call": calls[0] if calls and calls[0]["count"] else None})
+    return output
+
+
+def _execute_league_rate(agent: str, ability: str, site: str, map_name: str,
+                         plants: pd.DataFrame, casts: pd.DataFrame, league_pr: pd.DataFrame) -> dict:
+    empty = {"count": 0, "total": 0, "share": 0.0}
+    if league_pr.empty or plants.empty:
+        return empty
+    rounds = league_pr[league_pr.agent.astype(str) == agent].copy()
+    if "side" in rounds:
+        rounds = rounds[rounds.side == "attacker"]
+    if "buy" in rounds:
+        rounds = _eligible_exec_rounds(rounds)
+    keys = _round_keys(rounds, team=True)
+    if not keys:
+        return empty
+    matches = plants[plants.zone.astype(str) == str(site)].merge(rounds[keys].drop_duplicates(), on=keys, how="inner")
+    matches = matches.drop_duplicates(keys)
+    total = len(matches)
+    if not total:
+        return empty
+    if not casts.empty and set(keys + ["agent", "ability", "t"]).issubset(casts.columns):
+        casts = casts.copy()
+        casts["t"] = pd.to_numeric(casts.t, errors="coerce")
+        usable = casts[(casts.agent.astype(str) == agent) & (casts.ability.astype(str) == ability)
+                       & (casts.t >= 0)]
+        joined = usable.merge(matches[keys + ["t"]].rename(columns={"t": "plant_t"}), on=keys, how="inner")
+        joined = joined[(joined.t <= joined.plant_t) & (joined.t >= joined.plant_t - EXEC_WINDOW)]
+        count = len(joined[keys].drop_duplicates())
+    else:
+        count = 0
+    return {"count": count, "total": total, "share": count / total}
+
+
+def post_plant(team_rounds_subject: pd.DataFrame, plants: pd.DataFrame, kills: pd.DataFrame,
+               map_name: str, side: str, defuses: pd.DataFrame,
+               league_team_rounds: pd.DataFrame) -> dict:
+    """Summarize site outcomes, alive-player bands and defuses for rounds with a plant."""
+    base = ["series_id", "game_id", "round"]
+    output = {"sites": [], "no_plant": {"rounds": 0, "won": 0}, "total": 0, "side": side}
+    if team_rounds_subject.empty:
+        return output
+    subject = team_rounds_subject.copy()
+    if "side" in subject:
+        subject = subject[subject.side == side]
+    identity = _round_keys(subject, team=True)
+    subject = subject.drop_duplicates(identity)
+    output["total"] = len(subject)
+    planted = _plant_events(plants, map_name)
+    if not planted.empty:
+        subject_plants = subject.merge(planted[base + ["t", "zone"]], on=base, how="inner")
+        subject_plants = subject_plants.sort_values("t", kind="stable").drop_duplicates(identity, keep="first")
+    else:
+        subject_plants = subject.iloc[0:0].copy()
+        subject_plants["t"] = pd.Series(dtype=float)
+        subject_plants["zone"] = pd.Series(dtype=str)
+    plant_rows = round_plants(plants, map_name).drop(columns=["team_id"], errors="ignore")
+    subject_with_plants = add_plants(subject, plant_rows)
+    league = league_team_rounds.copy()
+    if not league.empty and "side" in league:
+        league = league[league.side == side]
+    league_identity = _round_keys(league, team=True)
+    if league_identity:
+        league = league.drop_duplicates(league_identity)
+    if "won" not in league:
+        league["won"] = False
+    no_plant_rows = subject_with_plants[subject_with_plants.plant == "no plant"]
+    output["no_plant"] = {"rounds": len(no_plant_rows),
+                           "won": int(no_plant_rows.won.fillna(False).sum()) if "won" in no_plant_rows else 0}
+    kill_data = kills.copy() if kills is not None else pd.DataFrame()
+    defuse_data = defuses.copy() if defuses is not None else pd.DataFrame()
+    if not kill_data.empty and "t" in kill_data:
+        kill_data["t"] = pd.to_numeric(kill_data.t, errors="coerce")
+
+    threshold = RETAKE_ALIVE if side == "defender" else POSTPLANT_ALIVE
+    for site_name, site_plants in subject_plants.groupby("zone", sort=True):
+        site_plants = site_plants.sort_values("t", kind="stable")
+        rounds = len(site_plants)
+        ids = site_plants[base + ["team_id", "won", "t"]].copy()
+        alive = []
+        for row in ids.itertuples(index=False):
+            selector = pd.Series(True, index=kill_data.index)
+            for key in base:
+                if key in kill_data:
+                    selector &= kill_data[key].astype(str) == str(getattr(row, key))
+            if {"victim_team_id", "victim_side"}.issubset(kill_data.columns):
+                selector &= kill_data.victim_team_id.astype(str) == str(row.team_id)
+                selector &= kill_data.victim_side == side
+            elif "victim_team_id" in kill_data:
+                selector &= kill_data.victim_team_id.astype(str) == str(row.team_id)
+            else:
+                selector &= False
+            if "t" in kill_data:
+                selector &= kill_data.t.notna() & (kill_data.t <= row.t)
+            deaths = (kill_data.loc[selector, "victim_id"].astype(str).nunique()
+                      if "victim_id" in kill_data else int(selector.sum()))
+            alive.append(max(5 - deaths, 0))
+        ids["alive"] = alive
+        league_planted = league.merge(planted[base + ["zone"]], on=base, how="inner") if not league.empty else league
+        league_planted = league_planted[league_planted.zone.astype(str) == str(site_name)] if not league_planted.empty else league_planted
+        league_n = len(league_planted[league_identity].drop_duplicates()) if league_identity and not league_planted.empty else 0
+        league_won = int(league_planted.drop_duplicates(league_identity).won.fillna(False).sum()) if league_n else 0
+        league_rate_data = {"won": league_won, "total": league_n,
+                            "share": league_won / league_n if league_n else 0.0}
+        high = ids[ids.alive >= threshold]
+        low = ids[ids.alive < threshold]
+        selected_defuses = pd.DataFrame()
+        if not defuse_data.empty and "team_id" in defuse_data:
+            selected_defuses = defuse_data.copy()
+            if "side" in selected_defuses:
+                selected_defuses = selected_defuses[selected_defuses.side == side]
+            defuse_keys = [*base, "team_id"] if "team_id" in ids else base
+            selected_defuses = selected_defuses.merge(ids[defuse_keys].drop_duplicates(),
+                                                      on=defuse_keys, how="inner")
+        output["sites"].append({
+            "zone": str(site_name), "plants": rounds, "total_rounds": output["total"],
+            "won": int(ids.won.fillna(False).sum()) if "won" in ids else 0,
+            "defuses": len(selected_defuses), "t_med": float(site_plants.t.median()),
+            "alive_high": {"rounds": len(high), "won": int(high.won.fillna(False).sum()) if "won" in high else 0},
+            "alive_low": {"rounds": len(low), "won": int(low.won.fillna(False).sum()) if "won" in low else 0},
+            "alive_threshold": threshold, "league": league_rate_data,
+        })
+    output["sites"].sort(key=lambda row: (row["zone"] not in ("A", "B", "C", "Mid"), row["zone"]))
+    return output
+
+
+def ultimates(casts: pd.DataFrame, pr: pd.DataFrame, plants: pd.DataFrame, map_name: str,
+              names: dict[str, str], side: str, recorded_agents: set[str] | None = None) -> dict:
+    """Aggregate ultimate use by player and agent without exposing cast-level positions or timestamps."""
+    result = {"rows": [], "missing": []}
+    if pr.empty:
+        return result
+    rounds = pr[pr.side == side].copy() if "side" in pr else pr.copy()
+    if rounds.empty or not {"player_id", "agent"}.issubset(rounds.columns):
+        return result
+    if recorded_agents is None:
+        recorded_agents = (set(casts.loc[casts.slot.astype(str).str.upper() == "ULTIMATE", "agent"].astype(str))
+                           if not casts.empty and {"slot", "agent"}.issubset(casts.columns) else set())
+    present_agents = {str(agent) for agent in recorded_agents}
+    for (player, agent), group in rounds.groupby(["player_id", "agent"], dropna=False):
+        if not str(agent) or str(agent) in present_agents:
+            continue
+        result["missing"].append({"player": str(names.get(str(player), player)), "agent": str(agent)})
+    result["missing"].sort(key=lambda row: (row["player"].casefold(), row["agent"].casefold()))
+    if casts.empty or not {"slot", "player_id", "agent", "ability", "t", "x", "y"}.issubset(casts.columns):
+        return result
+    data = casts[casts.slot.astype(str).str.upper() == "ULTIMATE"].copy()
+    data["t"] = pd.to_numeric(data.t, errors="coerce")
+    data = data.dropna(subset=["t", "x", "y"])
+    data = data[data.t >= -BUY_PHASE_S]
+    join_keys = [key for key in ("series_id", "game_id", "round", "player_id", "agent")
+                 if key in data.columns and key in rounds.columns]
+    if join_keys:
+        data = data.merge(rounds[join_keys].drop_duplicates(), on=join_keys, how="inner")
+    plant_events = _plant_events(plants, map_name)
+    if not plant_events.empty:
+        data = data.merge(plant_events[["series_id", "game_id", "round", "t", "zone"]]
+                          .rename(columns={"t": "plant_t", "zone": "plant_zone"}),
+                          on=["series_id", "game_id", "round"], how="left")
+    else:
+        data["plant_t"] = np.nan
+        data["plant_zone"] = ""
+    round_keys = [key for key in ("series_id", "game_id", "round") if key in rounds.columns]
+    for (player, agent, ability), group in data.groupby(["player_id", "agent", "ability"], dropna=False, sort=True):
+        context = rounds[(rounds.player_id.astype(str) == str(player)) & (rounds.agent.astype(str) == str(agent))]
+        denominator = len(context[round_keys].drop_duplicates()) if round_keys else len(context)
+        if not denominator:
+            continue
+        # A player can have multiple rows for one ultimate in a round; use one cast position per round.
+        group = group.sort_values("t", kind="stable").drop_duplicates(round_keys, keep="first") if round_keys else group
+        zones = [zone(maps.callout(map_name, x, y)) for x, y in zip(group.x, group.y)]
+        counts = {name: int(zones.count(name)) for name in ("A", "B", "C", "Mid", "other") if zones.count(name)}
+        planted = group.dropna(subset=["plant_t"]) if "plant_t" in group else group.iloc[0:0]
+        after = int((planted.t > planted.plant_t).sum()) if not planted.empty else 0
+        t_med = float(group.t.median())
+        result["rows"].append({"player": str(names.get(str(player), player)), "agent": str(agent),
+                               "ability": str(ability), "rounds": len(group), "of_rounds": denominator,
+                               "share": len(group) / denominator, "t_med": t_med,
+                               "zones": counts, "after_plant": after, "planted_rounds": len(planted)})
+    result["rows"].sort(key=lambda row: (row["player"].casefold(), row["agent"].casefold(),
+                                        row["ability"].casefold()))
+    return result
 
 
 def site_hits(plants: pd.DataFrame, rounds: pd.DataFrame, map_name: str) -> dict:

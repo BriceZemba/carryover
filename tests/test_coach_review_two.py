@@ -225,7 +225,9 @@ def test_site_guard_checks_reasons_facts_tags_and_counter_wording(tmp_path):
     html_path.write_text(
         '<main data-kind="team" data-side="defender"><div class="figs">Defense rounds won</div>'
         '<section class="formations"><h2>Where the five stand at 0:10</h2>'
-        '<p data-tag="F6">between 0:10 and 0:30</p></section><section class="firstduels"></section>'
+        '<p data-tag="F6">between 0:10 and 0:30</p></section>'
+        '<section class="retakes"><p data-tag="R0">No plant: won 1 of 1</p></section>'
+        '<section class="ultimates"></section><section class="firstduels"></section>'
         '<section class="pistols"></section><div class="row fam0 layer-own" data-tag="1" data-n="1">'
         '<div class="reason">Their own: no league setup listed</div><div class="counter">Clear it with utility.</div></div>'
         '<div data-tag="L1"></div><div data-tag="H1"></div><div data-tag="D1"></div>'

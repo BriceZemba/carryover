@@ -123,6 +123,9 @@ class Report:
     duels: dict | None = None
     pistol: dict | None = None
     coverage: str = ""
+    executes: dict | None = None
+    post_plant: dict | None = None
+    ultimates: dict | None = field(default_factory=lambda: {"rows": [], "missing": []})
 
 
 def _is_own(spot: Spot, standards: list[Spot], rate: float) -> bool:
@@ -812,11 +815,24 @@ def _site_hits_section(r: Report) -> str:
         name = "Other" if site["zone"] == "other" else site["zone"]
         win_rate = site["won"] / site["plants"] if site["plants"] else 0
         buy_data = html.escape(json.dumps(site.get("by_buy", {}), separators=(",", ":")))
+        post = next((row for row in (r.post_plant or {}).get("sites", []) if row["zone"] == site["zone"]), None)
+        post_line = ""
+        if post is not None:
+            league = post["league"]
+            league_text = (f"league {league['share']:.0%} ({league['won']} of {league['total']})"
+                           if league["total"] else "no league comparison (0 of 0 rounds)")
+            high_n, low_n = post["alive_high"]["rounds"], post["alive_low"]["rounds"]
+            alive_text = (f"with {post['alive_threshold']}+ alive {post['alive_high']['won']} of {high_n}, "
+                          f"with {post['alive_threshold'] - 1} or fewer alive {post['alive_low']['won']} of {low_n}")
+            subject_plant = "our plant" if r.self_scout else "their plant"
+            post_rate = post["won"] / post["plants"] if post["plants"] else 0
+            post_line = (f'<span class="post-plant">After {subject_plant}: won {post["won"]} of {post["plants"]} '
+                         f'({post_rate:.0%}); {html.escape(league_text)}; {html.escape(alive_text)}.</span>')
         rows.append(f'<div class="sitehit-row" data-tag="H{i}" data-zone="{html.escape(site["zone"])}" data-sitebuy="{buy_data}">'
                     f'<b>[H{i}] {html.escape(name)}</b>'
                     f'<span class="site-count">{site["plants"]} of {total} attack rounds with a plant here ({site["share"]:.0%})</span>'
                     f'<span class="site-result">Median {utility.clock(site["t_med"])} after the buy phase across {site["plants"]} plants · '
-                    f'won {site["won"]} of {site["plants"]} ({win_rate:.0%})</span></div>')
+                    f'won {site["won"]} of {site["plants"]} ({win_rate:.0%})</span>{post_line}</div>')
     without = data["without"]
     share = without["rounds"] / total
     no_plant_rate = without["won"] / without["rounds"] if without["rounds"] else 0
@@ -826,6 +842,123 @@ def _site_hits_section(r: Report) -> str:
                 f'<span class="site-result">Won {without["won"]} of {without["rounds"]} rounds ({no_plant_rate:.0%})</span></div>')
     return (head + '<p class="plain">Plant times are seconds after the buy phase ends.</p>'
             + '<div class="sitehit-list">' + "".join(rows) + '</div></section>')
+
+
+def _league_result_text(result: dict) -> str:
+    if not result.get("total"):
+        return "no league comparison (0 of 0 rounds)"
+    return f"league {result['share']:.0%} ({result['won']} of {result['total']})"
+
+
+def _rate_relation(value: float, reference: float) -> str:
+    shown, league = round(value * 100), round(reference * 100)
+    return "above" if shown > league else "below" if shown < league else "level with"
+
+
+def _executes_section(r: Report) -> str:
+    if r.side != "attacker" or r.kicker.startswith("New roster"):
+        return ""
+    data = r.executes or {"sites": [], "too_few": []}
+    pieces = ['<section class="executes"><h2>How they hit each site</h2>'
+              '<p class="plain">Full buys and forces, 25 s before each plant; the Buy filter does not apply here. '
+              'Casts show where the caster stood, not where the utility landed.</p>']
+    for site in data.get("too_few", []):
+        pieces.append(f'<p class="plain execute-small">{html.escape(site["zone"])}: {site["plants"]} plants, '
+                      'too few to read an execute.</p>')
+    for n, site in enumerate(data.get("sites", []), 1):
+        pairs = []
+        for pair in site.get("pairs", []):
+            league = pair["league"]
+            league_text = (f"league {league['share']:.0%} ({league['count']} of {league['total']})"
+                           if league["total"] else "league unavailable (0 of 0)")
+            pairs.append(f'{pair["agent"].title()} {_ability_text(pair["ability"])} from '
+                         f'{pair["callout"]} {pair["count"]} of {site["plants"]}, '
+                         f'{utility.clock(pair["median_before"])} before the plant ({league_text})')
+        call = site.get("opening_call")
+        if call:
+            ability = _ability_text(call["ability"])
+            call_text = (f'An opponent can call our {site["zone"]} hit on {call["agent"].title()}\'s {ability}: '
+                         f'it came first in {call["count"]} of {site["plants"]} {site["zone"]} plants.'
+                         if r.self_scout else
+                         f'Call the {site["zone"]} hit on {call["agent"].title()}\'s {ability}: it came first in '
+                         f'{call["count"]} of {site["plants"]} {site["zone"]} plants.')
+            call_html = f'<p class="exec-call">{html.escape(call_text)}</p>'
+        else:
+            call_text = "No listed ability pair came first often enough to name a call."
+            call_html = f'<p class="exec-call">{call_text}</p>'
+        required = math.ceil(utility.EXEC_MIN_SHARE * site["plants"])
+        rows = ("; ".join(pairs) if pairs else
+                f"No ability pair reached {required} of {site['plants']} plants ({utility.EXEC_MIN_SHARE:.0%}).")
+        pieces.append(f'<div class="execute-site" data-tag="E{n}"><h3>{html.escape(site["zone"])} · '
+                      f'{site["plants"]} plants on full buys and forces</h3><p>[E{n}] {html.escape(rows)}'
+                      f'{"" if rows.endswith(".") else "."}</p>'
+                      f'{call_html}</div>')
+    if not data.get("sites") and not data.get("too_few"):
+        pieces.append('<p class="plain">No full-buy or force plants were recorded.</p>')
+    return "".join(pieces) + "</section>"
+
+
+def _retakes_section(r: Report) -> str:
+    if r.side != "defender":
+        return ""
+    data = r.post_plant or {"sites": [], "no_plant": {"rounds": 0, "won": 0}}
+    pieces = ['<section class="retakes"><h2>Retakes by site</h2>']
+    for n, site in enumerate(data.get("sites", []), 1):
+        total = site["total_rounds"]
+        share = site["plants"] / total if total else 0
+        rate = site["won"] / site["plants"] if site["plants"] else 0
+        league = site["league"]
+        league_text = _league_result_text(league)
+        high, low = site["alive_high"], site["alive_low"]
+        high_name = f"{site['alive_threshold']}+ alive"
+        low_name = f"{site['alive_threshold'] - 1} or fewer alive"
+        relation = _rate_relation(rate, league["share"]) if league["total"] else "compared with"
+        league_pct = f"{league['share']:.0%} ({league['won']} of {league['total']})" if league["total"] else "no league figure (0 of 0)"
+        retake_possessive = "Our" if r.self_scout else "Their"
+        call = f"{retake_possessive} {site['zone']} retake: won {site['won']} of {site['plants']} ({rate:.0%}), {relation} the league's {league_pct}."
+        defuse = f", {site['defuses']} by defuse" if site["defuses"] else ""
+        row_text = (f"{site['zone']} · opponents planted in {site['plants']} of {total} defense rounds "
+                    f"({share:.0%}); won {site['won']} of {site['plants']} ({rate:.0%}){defuse}; "
+                    f"median plant time {utility.clock(site['t_med'])}; {league_text}. "
+                    f"With {high_name} at the plant: won {high['won']} of {high['rounds']}; "
+                    f"with {low_name}: won {low['won']} of {low['rounds']}.")
+        pieces.append(f'<div class="retake-row" data-tag="R{n}"><b>[R{n}] {html.escape(row_text)}</b>'
+                      f'<span class="retake-call">{html.escape(call)}</span></div>')
+    no_plant = data.get("no_plant", {"rounds": 0, "won": 0})
+    pieces.append(f'<p class="plain" data-tag="R0">No plant: won {no_plant["won"]} of {no_plant["rounds"]}.</p>')
+    return "".join(pieces) + "</section>"
+
+
+def _ultimate_time(seconds: float) -> str:
+    return "before the round" if seconds < 0 else utility.clock(seconds)
+
+
+def _ability_text(ability: str) -> str:
+    return ability.replace("-", " ").title().replace("'S", "'s")
+
+
+def _ultimates_section(r: Report) -> str:
+    data = r.ultimates or {"rows": [], "missing": []}
+    intro = "From their history. " if r.kicker.startswith("New roster") else ""
+    if r.self_scout:
+        intro = "What opponents can see in our rounds. "
+    pieces = [f'<section class="ultimates"><h2>Ultimates</h2><p class="plain">{intro}'
+              'Round counts are for the player on that agent.</p>']
+    for n, row in enumerate(data.get("rows", []), 1):
+        word = utility.SIDES[r.side]
+        zones = ", ".join(f"{zone}: {count} of {row['rounds']}" for zone, count in row["zones"].items()) or "no measured cast zones"
+        plant_word = "our plant" if r.self_scout else "their plant"
+        after = (f"{row['after_plant']} of {row['rounds']} after {plant_word}" if r.side == "attacker" else
+                 f"{row['after_plant']} of {row['rounds']} after the plant, during the retake")
+        text = (f"{row['player']} · {_ability_text(row['ability'])}: {row['rounds']} of {row['of_rounds']} {word} rounds "
+                f"({row['share']:.0%}), median {_ultimate_time(row['t_med'])}; {zones}; {after}.")
+        pieces.append(f'<div class="ultimate-row" data-tag="U{n}">[U{n}] {html.escape(text)}</div>')
+    for missing in data.get("missing", []):
+        pieces.append(f'<p class="plain ultimate-missing">{html.escape(missing["agent"].title())}\'s ultimate is not recorded in this data '
+                      f'({html.escape(missing["player"])}).</p>')
+    if not data.get("rows") and not data.get("missing"):
+        pieces.append('<p class="plain">No ultimate casts were recorded for players on this side.</p>')
+    return "".join(pieces) + "</section>"
 
 
 def _duel_bands(bands: dict[str, list[int]]) -> str:
@@ -1327,6 +1460,13 @@ svg { width:100%; height:auto; display:block; }
 .sitehit-row { grid-template-columns:minmax(100px,.7fr) minmax(180px,1fr) minmax(240px,1.5fr); }
 .formation-row b, .sitehit-row b { font-weight:650; }
 .formation-row > span, .sitehit-row > span { color:var(--ink-2); }
+.execute-site, .retake-row, .ultimate-row { border-top:1px solid var(--line); padding:12px 0; max-width:900px; color:var(--ink-2); line-height:1.55; }
+.execute-site h3 { font:600 17px/1.3 var(--head); color:var(--ink); margin:0 0 5px; }
+.execute-site p { margin:4px 0; }
+.execute-site .exec-call, .retake-call { color:var(--ink); font-weight:600; }
+.retake-row b { display:block; font-weight:500; }
+.retake-call { display:block; margin-top:5px; }
+.post-plant { grid-column:1 / -1; color:var(--ink-2); }
 .plant-line { margin-top:5px; color:var(--ink-2); font-size:13px; }
 .lineup-row > .plant-line { grid-column:2 / -1; }
 .duel-row { display:grid; grid-template-columns:minmax(150px,.45fr) minmax(0,1.55fr); gap:4px 14px;
@@ -1788,19 +1928,90 @@ def facts(r: Report) -> dict:
         total = r.site_hits["total"]
         for n, site in enumerate(r.site_hits.get("sites", []), 1):
             by_buy = "; ".join(f"{buy} {counts[0]} of {counts[1]} rounds" for buy, counts in site.get("by_buy", {}).items())
+            post = next((row for row in (r.post_plant or {}).get("sites", []) if row["zone"] == site["zone"]), None)
+            post_text = ""
+            if post is not None:
+                high, low = post["alive_high"], post["alive_low"]
+                plant_word = "our plant" if r.self_scout else "their plant"
+                post_text = (f" After {plant_word}: won {post['won']} of {post['plants']} "
+                             f"({post['won'] / post['plants']:.0%}); {_league_result_text(post['league'])}; "
+                             f"with {post['alive_threshold']}+ alive {high['won']} of {high['rounds']}, "
+                             f"with {post['alive_threshold'] - 1} or fewer alive {low['won']} of {low['rounds']}.")
             lines.append(f"[H{n}] {site['zone']} plant: {site['plants']} of {total} attack rounds "
                          f"({site['share']:.0%}); median {utility.clock(site['t_med'])} after the buy phase "
-                         f"across {site['plants']} plants; won {site['won']} of {site['plants']}. By buy: {by_buy}.")
+                         f"across {site['plants']} plants; won {site['won']} of {site['plants']}. By buy: {by_buy}."
+                         + post_text)
         no_plant = r.site_hits["without"]
         no_plant_rate = no_plant["won"] / no_plant["rounds"] if no_plant["rounds"] else 0
         by_buy = "; ".join(f"{buy} {counts[0]} of {counts[1]} rounds" for buy, counts in no_plant.get("by_buy", {}).items())
         lines.append(f"[H0] No plant: {no_plant['rounds']} of {total} attack rounds ({no_plant['share']:.0%}); "
                      f"won {no_plant['won']} of {no_plant['rounds']} ({no_plant_rate:.0%}). By buy: {by_buy}.")
+    if r.executes is not None:
+        for site in r.executes.get("too_few", []):
+            lines.append(f"{site['zone']}: {site['plants']} plants, too few to read an execute.")
+        for n, site in enumerate(r.executes.get("sites", []), 1):
+            pairs = []
+            for pair in site.get("pairs", []):
+                league = pair["league"]
+                league_text = (f"league {league['share']:.0%} ({league['count']} of {league['total']})"
+                               if league["total"] else "league unavailable (0 of 0)")
+                pairs.append(f"{pair['agent'].title()} {_ability_text(pair['ability'])} from "
+                             f"{pair['callout']} {pair['count']} of {site['plants']}, "
+                             f"{utility.clock(pair['median_before'])} before the plant ({league_text})")
+            if not pairs:
+                required = math.ceil(utility.EXEC_MIN_SHARE * site["plants"])
+                pairs_text = f"no ability pair reached {required} of {site['plants']} plants ({utility.EXEC_MIN_SHARE:.0%})"
+            else:
+                pairs_text = "; ".join(pairs)
+            call = site.get("opening_call")
+            call_text = ""
+            if call:
+                voice = (f"An opponent can call our {site['zone']} hit" if r.self_scout else
+                         f"Call the {site['zone']} hit")
+                call_text = (f" {voice} on {call['agent'].title()}'s {_ability_text(call['ability'])}: "
+                             f"it came first in {call['count']} of {site['plants']} {site['zone']} plants")
+            lines.append(f"[E{n}] {site['zone']} · {site['plants']} plants on full buys and forces: "
+                         + pairs_text + call_text + ".")
+    if r.post_plant is not None and r.side == "defender":
+        for n, site in enumerate(r.post_plant.get("sites", []), 1):
+            high, low = site["alive_high"], site["alive_low"]
+            share = site["plants"] / site["total_rounds"] if site["total_rounds"] else 0
+            rate = site["won"] / site["plants"] if site["plants"] else 0
+            league = site["league"]
+            relation = _rate_relation(rate, league["share"]) if league["total"] else "compared with"
+            league_pct = (f"{league['share']:.0%} ({league['won']} of {league['total']})"
+                          if league["total"] else "no league figure (0 of 0)")
+            defuse = f", {site['defuses']} by defuse" if site["defuses"] else ""
+            row_text = (f"opponents planted in {site['plants']} of {site['total_rounds']} defense rounds "
+                        f"({share:.0%}); won {site['won']} of {site['plants']} ({rate:.0%}){defuse}; "
+                        f"median plant time {utility.clock(site['t_med'])}; "
+                        f"league {league['share']:.0%} ({league['won']} of {league['total']})" if league["total"] else
+                        f"opponents planted in {site['plants']} of {site['total_rounds']} defense rounds "
+                        f"({share:.0%}); won {site['won']} of {site['plants']} ({rate:.0%}){defuse}; "
+                        f"median plant time {utility.clock(site['t_med'])}; no league figure (0 of 0)")
+            row_text += (f"; with {utility.RETAKE_ALIVE}+ alive: won {high['won']} of {high['rounds']}; "
+                         f"with {utility.RETAKE_ALIVE - 1} or fewer: won {low['won']} of {low['rounds']}.")
+            retake_possessive = "Our" if r.self_scout else "Their"
+            call_text = (f"{retake_possessive} {site['zone']} retake: won {site['won']} of {site['plants']} "
+                         f"({rate:.0%}), {relation} the league's {league_pct}.")
+            lines.append(f"[R{n}] {site['zone']} · {row_text} {call_text}")
+        no_plant = r.post_plant.get("no_plant", {"rounds": 0, "won": 0})
+        lines.append(f"[R0] No plant: won {no_plant['won']} of {no_plant['rounds']}.")
     if r.duels is not None:
         lines.extend(_first_duels_facts(r))
         league = r.duels.get("league", {})
         lines.append("League first kills by time band, other teams: " + "; ".join(
             f"{name} {count} of {total}" for name, (count, total) in league.items()) + ".")
+    if r.ultimates is not None:
+        for n, row in enumerate(r.ultimates.get("rows", []), 1):
+            zones = ", ".join(f"{zone}: {count} of {row['rounds']}" for zone, count in row["zones"].items()) or "no measured cast zones"
+            plant_word = "our plant" if r.self_scout else "their plant"
+            after = (f"{row['after_plant']} of {row['rounds']} after {plant_word}" if r.side == "attacker" else
+                     f"{row['after_plant']} of {row['rounds']} after the plant, during the retake")
+            lines.append(f"[U{n}] {row['player']} · {_ability_text(row['ability'])}: {row['rounds']} of {row['of_rounds']} "
+                         f"{word} rounds ({row['share']:.0%}), median {_ultimate_time(row['t_med'])}; {zones}; {after}.")
+        lines.extend(f"{missing['agent'].title()}'s ultimate is not recorded in this data ({missing['player']})."
+                     for missing in r.ultimates.get("missing", []))
     if r.pistol is not None:
         if r.side == "attacker":
             counts = "; ".join(f"{zone} {n} of {r.pistol['rounds']}" for zone, n in r.pistol.get("plants", {}).items())
@@ -1886,8 +2097,11 @@ def render(r: Report, floor_href: str | None = None, embedded: bool = False, met
 </div>
 {_lineups(r, href, box)}
 {_formation_section(r)}
+{_retakes_section(r)}
 {_site_hits_section(r)}
+{_executes_section(r)}
 {_first_duels_section(r)}
+{_ultimates_section(r)}
 {_pistol_section(r)}
 {_operator(r, href, box)}
 <section class="noprint">{check}
@@ -2027,6 +2241,67 @@ def _team_review_sections(map_name: str, team_id: str, side: str, series: set[st
                     .rename("most_site").reset_index())
             scoped = scoped.merge(form, on=keys, how="left").merge(most, on=keys, how="left")
     return duels, utility.pistol_sequence(scoped)
+
+
+def _team_anti_strat_sections(map_name: str, side: str, pr: pd.DataFrame, league_pr: pd.DataFrame,
+                              *, team_id: str | None = None, series: set[str] | None = None,
+                              roster: bool = False) -> tuple[dict | None, dict | None, dict]:
+    """Prepare execute, plant-outcome and ultimate aggregates for this report's scoped rounds."""
+    all_rounds = utility.team_rounds(map_name)
+    if roster:
+        identity = [key for key in ("series_id", "game_id", "round", "team_id", "side")
+                    if key in pr.columns and key in all_rounds.columns]
+        mine = (all_rounds.merge(pr[identity].drop_duplicates(), on=identity, how="inner")
+                if identity and not all_rounds.empty else all_rounds.iloc[0:0].copy())
+    else:
+        mine = all_rounds.copy()
+        if not mine.empty and team_id is not None:
+            mine = mine[mine.team_id.astype(str) == str(team_id)]
+        if not mine.empty and series is not None:
+            mine = mine[mine.series_id.astype(str).isin({str(value) for value in series})]
+
+    league_players = utility.round_context(league_pr, map_name)
+    if not league_players.empty and "side" in league_players:
+        league_players = league_players[league_players.side == side]
+    league_context = league_players.copy()
+    league_identity = [key for key in ("series_id", "game_id", "round", "team_id", "side")
+                       if key in league_context.columns]
+    if league_identity:
+        league_context = league_context.drop_duplicates(league_identity)
+
+    event_casts = utility.all_casts(map_name, side)
+    recorded_agents = (set(event_casts.loc[event_casts.slot.astype(str).str.upper() == "ULTIMATE", "agent"].astype(str))
+                       if not event_casts.empty and {"slot", "agent"}.issubset(event_casts.columns) else set())
+
+    def casts_for(rows: pd.DataFrame) -> pd.DataFrame:
+        join = [key for key in ("series_id", "game_id", "round", "player_id")
+                if key in rows.columns and key in event_casts.columns]
+        return (event_casts.merge(rows[join].drop_duplicates(), on=join, how="inner")
+                if join and not event_casts.empty else event_casts.iloc[0:0].copy())
+
+    plants = utility.plant_actions(map_name)
+    kills = utility.round_kills(map_name)
+    defuses = utility.defuse_actions(map_name)
+    own_rounds = mine[mine.side == side] if not mine.empty and "side" in mine else mine
+    own_casts = casts_for(pr)
+    own_plants = plants
+    if not own_plants.empty and team_id is not None:
+        own_plants = own_plants[own_plants.team_id.astype(str) == str(team_id)]
+    if series is not None and not own_plants.empty:
+        own_plants = own_plants[own_plants.series_id.astype(str).isin({str(value) for value in series})]
+
+    execute_data = None
+    if side == "attacker" and not roster:
+        league_casts = casts_for(league_pr)
+        execute_data = utility.executes(own_plants, own_casts, own_rounds, map_name,
+                                        plants, league_casts, league_players)
+
+    post_data = None
+    if side == "defender" or not roster:
+        post_data = utility.post_plant(own_rounds, plants, kills, map_name, side, defuses, league_context)
+    ultimate_data = utility.ultimates(own_casts, pr, plants, map_name, utility.player_names(), side,
+                                      recorded_agents)
+    return execute_data, post_data, ultimate_data
 
 
 def _agents(pr: pd.DataFrame, own: list[Spot]) -> list[dict]:
@@ -2261,6 +2536,8 @@ def team_report(team: str, map_name: str, before: str | None = None, after: str 
     n_own = sum(it.layer == "own" for it in items)
     formation_data, site_hit_data = _team_tactical_sections(map_name, team_id, side, set(pr.series_id.astype(str)))
     duel_data, pistol_data = _team_review_sections(map_name, team_id, side, set(pr.series_id.astype(str)), pr)
+    execute_data, post_plant_data, ultimate_data = _team_anti_strat_sections(
+        map_name, side, pr, league_round_pr, team_id=team_id, series=set(pr.series_id.astype(str)))
     if side == "attacker":
         setup_head = lead
         lead, _ = _attack_lead(name, map_name, site_hit_data or {}, self_scout)
@@ -2272,6 +2549,7 @@ def team_report(team: str, map_name: str, before: str | None = None, after: str 
         lineups=own_lineups,
         buy_counts=_buy_counts(pr, map_name),
         formation=formation_data, site_hits=site_hit_data, duels=duel_data, pistol=pistol_data,
+        executes=execute_data, post_plant=post_plant_data, ultimates=ultimate_data,
         op=utility.operator_profile(pr, map_name, side, league_round_pr),
         kpis=[(str(_rounds(pr)), f"{word.title()} rounds", f"{pr.series_id.nunique()} series"),
               _round_wins_kpi(pr, league_round_pr, map_name, side),
@@ -2306,6 +2584,8 @@ def roster_report(players: list[str], map_name: str, before: str, check_team: st
     agent_stats = _agents(pr, own)
     coverage = _roster_coverage(ids, pn, pr, map_name, side, agents)
     lead, note = _lead("these players", map_name, items, side, {a["agent"]: a["series"] for a in agent_stats})
+    execute_data, post_plant_data, ultimate_data = _team_anti_strat_sections(
+        map_name, side, pr, league_round_pr, roster=True)
     n_own = sum(it.layer == "own" for it in items)
     report = Report(
         kicker="New roster scouting", title=roster,
@@ -2315,6 +2595,7 @@ def roster_report(players: list[str], map_name: str, before: str, check_team: st
         map_name=map_name, items=items, agents=agent_stats, side=side,
         lineups=own_lineups,
         buy_counts=_buy_counts(pr, map_name),
+        executes=execute_data, post_plant=post_plant_data, ultimates=ultimate_data,
         op=utility.operator_profile(pr, map_name, side, league_round_pr),
         kpis=[(str(_rounds(pr)), f"{word.title()} rounds on record", f"{pr.series_id.nunique()} series"),
               _round_wins_kpi(pr, league_round_pr, map_name, side),

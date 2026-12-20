@@ -288,6 +288,7 @@ def test_team_report_preserves_the_self_scout_flag(monkeypatch):
                                                                          {"rounds": 0, "won": 0, "plants": {},
                                                                           "formations": {}, "after_won": {"rounds": 0, "buys": {}},
                                                                           "after_lost": {"rounds": 0, "buys": {}}}))
+    monkeypatch.setattr(scout, "_team_anti_strat_sections", lambda *args, **kwargs: (None, None, {"rows": [], "missing": []}))
     monkeypatch.setattr(scout, "_trust", lambda **kwargs: [])
     monkeypatch.setattr(scout, "_evidence", lambda *args, **kwargs: [])
     monkeypatch.setattr(

@@ -105,6 +105,32 @@ def problems(root: Path) -> list[str]:
                         out.append(f"{rel}: site-hit row is missing Buy-filter counts")
                 if "Counts all buy types" in body:
                     out.append(f"{rel}: site-hit section still claims all buy types are counted")
+            expected_executes = kind != "roster" and side == "attacker"
+            execute_section = re.search(r'<section class="executes">(.*?)</section>', text, re.S)
+            if expected_executes and execute_section is None:
+                out.append(f"{rel}: attack execute section is missing")
+            elif not expected_executes and execute_section is not None:
+                out.append(f"{rel}: unexpected attack execute section")
+            expected_retakes = side == "defender"
+            retake_section = re.search(r'<section class="retakes">(.*?)</section>', text, re.S)
+            if expected_retakes and retake_section is None:
+                out.append(f"{rel}: defense retake section is missing")
+            elif not expected_retakes and retake_section is not None:
+                out.append(f"{rel}: unexpected defense retake section")
+            ultimate_section = re.search(r'<section class="ultimates">(.*?)</section>', text, re.S)
+            if ultimate_section is None:
+                out.append(f"{rel}: ultimate section is missing")
+            for label, section in (("execute", execute_section), ("retake", retake_section),
+                                   ("ultimate", ultimate_section)):
+                if section is None:
+                    continue
+                visible = re.sub(r"<[^>]+>", " ", section.group(1))
+                for sentence in re.split(r"[.;]", visible):
+                    if "%" in sentence and not re.search(r"\d+ of \d+", sentence):
+                        out.append(f"{rel}: {label} percentage lacks round counts")
+                if re.search(r"(?:caused|because of|leads to).{0,80}won \d+ of \d+|won \d+ of \d+.{0,80}(?:caused|because of|leads to)",
+                             visible, re.I | re.S):
+                    out.append(f"{rel}: {label} win figure is framed as causal")
             expected_review = kind != "roster"
             for class_name, label in (("firstduels", "First duels"), ("pistols", "pistol sequence")):
                 found = re.search(fr'<section class="{class_name}">(.*?)</section>', text, re.S)
