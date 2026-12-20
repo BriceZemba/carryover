@@ -184,15 +184,18 @@ def test_ultimates_summarize_zones_plant_timing_and_unrecorded_agents(monkeypatc
                                "attacker", {"viper"})
 
     row = result["rows"][0]
-    assert row["rounds"] == 5 and row["of_rounds"] == 5 and row["t_med"] == 60
-    assert row["zones"] == {"A": 1, "B": 1, "C": 1, "Mid": 1, "other": 1}
+    # The buy-phase record (round 1, t = -4) is left out and counted apart.
+    assert row["rounds"] == 4 and row["of_rounds"] == 5 and row["t_med"] == 65
+    assert row["zones"] == {"B": 1, "C": 1, "Mid": 1, "other": 1}
     assert row["after_plant"] == 3
+    assert result["buy_phase"] == 1
     assert result["missing"] == [{"player": "Neon Player", "agent": "neon"}]
     assert scout._ultimate_time(-5) == "before the round"
 
 
 def test_anti_strat_facts_have_citation_tags_and_rendered_sections(monkeypatch, tmp_path):
     assert scout._ability_text("viper's-pit") == "Viper's Pit"
+    assert scout._ability_text("from-the-shadows") == "From the Shadows"
     report = scout.Report(
         kicker="Opponent scouting", title="Team X", subtitle="Lotus attack", map_name="lotus",
         items=[], agents=[], kpis=[("3 of 5", "Attack rounds won", "60%")], lead="", lead_note="",
@@ -219,12 +222,14 @@ def test_anti_strat_facts_have_citation_tags_and_rendered_sections(monkeypatch, 
     facts = scout.facts(report)
 
     assert 'class="executes"' in page and 'data-tag="E1"' in page
-    assert 'data-tag="H1"' in page and "After their plant: won 3 of 5 (60%)" in page
+    assert 'data-tag="H1"' in page and "Won after the plant with 4+ alive: 2 of 3; with 3 or fewer: 1 of 2" in page
+    assert page.count("won 3 of 5") == 1  # the site row states its win count once
     assert 'class="ultimates"' in page and 'data-tag="U1"' in page
     execute_fact = next(line for line in facts["lines"] if line.startswith("[E1]"))
     assert "first in 3 of 5 C plants" in execute_fact
     assert any(line.startswith("[U1]") for line in facts["lines"])
-    assert any(line.startswith("[H1]") and "league 50% (1 of 2)" in line for line in facts["lines"])
+    assert any(line.startswith("[H1]") and "league 50% won after a plant here (1 of 2)" in line
+               for line in facts["lines"])
 
     defense = scout.Report(
         kicker="Opponent scouting", title="Team X", subtitle="Lotus defense", map_name="lotus",
@@ -238,8 +243,8 @@ def test_anti_strat_facts_have_citation_tags_and_rendered_sections(monkeypatch, 
     defense_facts = scout.facts(defense)
     assert any(line.startswith("[R1]") for line in defense_facts["lines"])
     assert any(line.startswith("[R0]") for line in defense_facts["lines"])
-    assert any(line.startswith("[R1]") and "Their C retake: won 2 of 3" in line
-               for line in defense_facts["lines"])
+    assert any(line.startswith("[R1]") and "Their C retake: 2 of 3, above the league's 33%." in line
+               and "won 2 of 3 (67%), 1 by defuse" in line for line in defense_facts["lines"])
     assert 'data-tag="R1"' in scout._retakes_section(defense)
 
     folder = tmp_path / "r"
@@ -273,3 +278,27 @@ def test_site_guard_rejects_unscoped_execute_percent_and_causal_win_wording(tmp_
 
     assert any("execute percentage lacks round counts" in problem for problem in problems)
     assert any("win figure is framed as causal" in problem for problem in problems)
+
+def test_retake_defuses_named_only_when_they_differ_from_wins():
+    assert scout._defuse_text({"won": 7, "defuses": 7}) == ", each by a defuse"
+    assert scout._defuse_text({"won": 4, "defuses": 3}) == ", 3 by defuse"
+    assert scout._defuse_text({"won": 0, "defuses": 0}) == ""
+
+
+def test_execute_keeps_the_most_frequent_pairs_then_orders_by_time(monkeypatch):
+    monkeypatch.setattr(utility, "EXEC_TOP", 2)
+    monkeypatch.setattr(utility.maps, "callout", lambda map_name, x, y: "C Site")
+    monkeypatch.setattr(utility, "round_plants", lambda events, map_name: events.assign(plant="C")[
+        [c for c in ("series_id", "game_id", "round", "team_id") if c in events] + ["plant"]])
+    plants = pd.DataFrame([_plant("s", "g", n, "t", t=50, x=100) for n in range(1, 6)])
+    rounds = pd.DataFrame([{"series_id": "s", "game_id": "g", "round": n, "team_id": "t", "buy": "full"}
+                           for n in range(1, 6)])
+    casts = []
+    for n in range(1, 6):
+        casts.append(_cast("s", "g", n, "t", "omen", "dark-cover", 40))      # 5 of 5, 10 s before
+        casts.append(_cast("s", "g", n, "t", "fade", "prowler", 30))         # 5 of 5, 20 s before
+    for n in range(1, 4):
+        casts.append(_cast("s", "g", n, "t", "sova", "recon-bolt", 26))      # 3 of 5, 24 s before
+    result = utility.executes(plants, pd.DataFrame(casts), rounds, "lotus")
+    pairs = result["sites"][0]["pairs"]
+    assert [(p["agent"], p["ability"]) for p in pairs] == [("fade", "prowler"), ("omen", "dark-cover")]

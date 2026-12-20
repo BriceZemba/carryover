@@ -99,7 +99,6 @@ EXEC_TOP = 6  # maximum execute ability pairs listed for one site
 EXEC_BUYS = ("full", "force")  # buys included in execute summaries
 RETAKE_ALIVE = 3  # defenders alive at the plant for the higher retake band
 POSTPLANT_ALIVE = 4  # attackers alive at the plant for the higher post-plant band
-BUY_PHASE_S = 45  # discard ultimate timestamps earlier than 45 seconds before the round
 FORMATION_TOP = 4  # distinct defence formations listed in the report
 FORMATION_STACK = 3  # defenders on one site required to count a round as stacked
 TIME_BANDS = [(-1e9, 0, "Buy phase"), (0, 20, "0-20 s"), (20, 40, "20-40 s"), (40, 1e9, "40 s+")]
@@ -466,9 +465,11 @@ def executes(plants: pd.DataFrame, casts: pd.DataFrame, rounds: pd.DataFrame, ma
                                     "median_before": float(group.before.median()), "callout": callout,
                                     "league": _execute_league_rate(str(agent), str(ability), zone_name, map_name,
                                                                      league_events, league_cast_rows, league_rounds)})
-        pair_rounds.sort(key=lambda pair: (-pair["median_before"], pair["agent"].casefold(),
+        # Keep the EXEC_TOP most frequent pairs, then list them in cast order (earliest before the plant first).
+        pair_rounds.sort(key=lambda pair: (-pair["count"], -pair["median_before"], pair["agent"].casefold(),
                                            pair["ability"].casefold()))
-        pairs = pair_rounds[:EXEC_TOP]
+        pairs = sorted(pair_rounds[:EXEC_TOP], key=lambda pair: (-pair["median_before"], pair["agent"].casefold(),
+                                                                 pair["ability"].casefold()))
         listed = {(pair["agent"], pair["ability"]): pair for pair in pairs}
         opening = {key: 0 for key in listed}
         if pairs and not window.empty:
@@ -522,6 +523,36 @@ def _execute_league_rate(agent: str, ability: str, site: str, map_name: str,
     return {"count": count, "total": total, "share": count / total}
 
 
+def _alive_at(rows: pd.DataFrame, kills: pd.DataFrame, side: str) -> list[int]:
+    """Players of each row's team still alive at the row's time t (a death at the same t counts as before)."""
+    base = ["series_id", "game_id", "round"]
+    if rows.empty:
+        return []
+    if kills.empty or "victim_team_id" not in kills or not set(base).issubset(kills.columns):
+        return [5] * len(rows)
+    left = rows[base + ["team_id", "t"]].reset_index(drop=True).copy()
+    left["_row"] = range(len(left))
+    for key in base + ["team_id"]:
+        left[key] = left[key].astype(str)
+    deaths = kills.copy()
+    if "victim_side" in deaths:
+        deaths = deaths[deaths.victim_side == side]
+    if "t" not in deaths:
+        deaths["t"] = -np.inf
+    deaths = deaths[base + ["victim_team_id", "t"] + (["victim_id"] if "victim_id" in deaths else [])].copy()
+    for key in base + ["victim_team_id"]:
+        deaths[key] = deaths[key].astype(str)
+    deaths = deaths.rename(columns={"victim_team_id": "team_id", "t": "kill_t"})
+    joined = left.merge(deaths, on=base + ["team_id"], how="inner")
+    joined = joined[joined.kill_t.notna() & (joined.kill_t <= joined.t)]
+    if "victim_id" in joined:
+        dead = joined.groupby("_row").victim_id.nunique()
+    else:
+        dead = joined.groupby("_row").size()
+    counts = dead.reindex(left["_row"], fill_value=0).to_numpy()
+    return [max(5 - int(n), 0) for n in counts]
+
+
 def post_plant(team_rounds_subject: pd.DataFrame, plants: pd.DataFrame, kills: pd.DataFrame,
                map_name: str, side: str, defuses: pd.DataFrame,
                league_team_rounds: pd.DataFrame) -> dict:
@@ -567,25 +598,7 @@ def post_plant(team_rounds_subject: pd.DataFrame, plants: pd.DataFrame, kills: p
         site_plants = site_plants.sort_values("t", kind="stable")
         rounds = len(site_plants)
         ids = site_plants[base + ["team_id", "won", "t"]].copy()
-        alive = []
-        for row in ids.itertuples(index=False):
-            selector = pd.Series(True, index=kill_data.index)
-            for key in base:
-                if key in kill_data:
-                    selector &= kill_data[key].astype(str) == str(getattr(row, key))
-            if {"victim_team_id", "victim_side"}.issubset(kill_data.columns):
-                selector &= kill_data.victim_team_id.astype(str) == str(row.team_id)
-                selector &= kill_data.victim_side == side
-            elif "victim_team_id" in kill_data:
-                selector &= kill_data.victim_team_id.astype(str) == str(row.team_id)
-            else:
-                selector &= False
-            if "t" in kill_data:
-                selector &= kill_data.t.notna() & (kill_data.t <= row.t)
-            deaths = (kill_data.loc[selector, "victim_id"].astype(str).nunique()
-                      if "victim_id" in kill_data else int(selector.sum()))
-            alive.append(max(5 - deaths, 0))
-        ids["alive"] = alive
+        ids["alive"] = _alive_at(ids, kill_data, side)
         league_planted = league.merge(planted[base + ["zone"]], on=base, how="inner") if not league.empty else league
         league_planted = league_planted[league_planted.zone.astype(str) == str(site_name)] if not league_planted.empty else league_planted
         league_n = len(league_planted[league_identity].drop_duplicates()) if league_identity and not league_planted.empty else 0
@@ -617,7 +630,7 @@ def post_plant(team_rounds_subject: pd.DataFrame, plants: pd.DataFrame, kills: p
 def ultimates(casts: pd.DataFrame, pr: pd.DataFrame, plants: pd.DataFrame, map_name: str,
               names: dict[str, str], side: str, recorded_agents: set[str] | None = None) -> dict:
     """Aggregate ultimate use by player and agent without exposing cast-level positions or timestamps."""
-    result = {"rows": [], "missing": []}
+    result = {"rows": [], "missing": [], "buy_phase": 0}
     if pr.empty:
         return result
     rounds = pr[pr.side == side].copy() if "side" in pr else pr.copy()
@@ -637,11 +650,16 @@ def ultimates(casts: pd.DataFrame, pr: pd.DataFrame, plants: pd.DataFrame, map_n
     data = casts[casts.slot.astype(str).str.upper() == "ULTIMATE"].copy()
     data["t"] = pd.to_numeric(data.t, errors="coerce")
     data = data.dropna(subset=["t", "x", "y"])
-    data = data[data.t >= -BUY_PHASE_S]
     join_keys = [key for key in ("series_id", "game_id", "round", "player_id", "agent")
                  if key in data.columns and key in rounds.columns]
     if join_keys:
         data = data.merge(rounds[join_keys].drop_duplicates(), on=join_keys, how="inner")
+    # Ultimate records stamped in the buy phase are left out: on Lotus, two thirds of Viper's Pit records carry the
+    # same time about 28.5 s before the round and no later cast, so their time and position are not the real cast.
+    buy_phase = data[data.t < 0]
+    result["buy_phase"] = len(buy_phase[[k for k in ("series_id", "game_id", "round", "player_id")
+                                         if k in buy_phase]].drop_duplicates()) if not buy_phase.empty else 0
+    data = data[data.t >= 0]
     plant_events = _plant_events(plants, map_name)
     if not plant_events.empty:
         data = data.merge(plant_events[["series_id", "game_id", "round", "t", "zone"]]
