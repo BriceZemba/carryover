@@ -88,9 +88,10 @@ BUY_FULL = 3900  # mean team loadout at or above this value is a full buy
 PISTOL_ROUNDS = (1, 13)  # first round of each half; overtime rounds give every player the same credits, so they are not pistols
 BUY_TYPES = ("full", "force", "eco", "pistol")  # order used in report filters and distributions
 OUTCOME_MIN = 8  # minimum rounds both with and without a habit before comparing win rates
-OUTCOME_HELD = 0.40  # below this win share, counter ideas say the set-up has not held
-FORMATION_T = 20  # seconds after the buy phase to sample a defender's position
+FORMATION_T = 10  # seconds after the buy phase to sample a defender's position
 FORMATION_WINDOW = 5  # seconds either side of FORMATION_T accepted for a formation sample
+ROTATION_T = 30  # seconds after the buy phase for the second defense-position sample
+OP_TEAM_MIN_ROUNDS = 20  # minimum team-rounds for an Operator league reference
 FORMATION_TOP = 4  # distinct defence formations listed in the report
 FORMATION_STACK = 3  # defenders on one site required to count a round as stacked
 TIME_BANDS = [(-1e9, 0, "Buy phase"), (0, 20, "0-20 s"), (20, 40, "20-40 s"), (40, 1e9, "40 s+")]
@@ -205,8 +206,8 @@ def round_context(rounds: pd.DataFrame, map_name: str) -> pd.DataFrame:
     return rounds.merge(team[join + additions].drop_duplicates(join), on=join, how="left")
 
 
-@lru_cache(maxsize=8)
-def defender_samples(map_name: str) -> pd.DataFrame:
+@lru_cache(maxsize=16)
+def defender_samples(map_name: str, sample_t: int = FORMATION_T) -> pd.DataFrame:
     """One nearest position sample per defender-round, within the formation window after freeze-end."""
     q = f"""
         select series_id, game_id, round, player_id, team_id, side, agent, t, x, y
@@ -222,8 +223,8 @@ def defender_samples(map_name: str) -> pd.DataFrame:
           ) candidates
          where sample_rank = 1
     """
-    return habits._con().execute(q, [FORMATION_T, map_name, FORMATION_T - FORMATION_WINDOW,
-                                     FORMATION_T + FORMATION_WINDOW]).df()
+    return habits._con().execute(q, [sample_t, map_name, sample_t - FORMATION_WINDOW,
+                                     sample_t + FORMATION_WINDOW]).df()
 
 
 def zone(callout: str | None) -> str:
@@ -237,6 +238,44 @@ def formation_string(zones: list[str] | tuple[str, ...]) -> str:
     counts = pd.Series(["rotating" if value == "other" else value for value in zones]).value_counts()
     names = ("A", "B", "C", "Mid", "rotating")
     return " ".join(f"{name}{int(counts.get(name, 0))}" for name in names if counts.get(name, 0))
+
+
+def most_site(zones: list[str] | tuple[str, ...]) -> str:
+    """The site with the most sampled defenders, or tied when no site has a unique lead."""
+    counts = {site: sum(value == site for value in zones) for site in ("A", "B", "C")}
+    highest = max(counts.values(), default=0)
+    leaders = [site for site, count in counts.items() if count == highest and count > 0]
+    return leaders[0] if len(leaders) == 1 else "tied"
+
+
+def rotations(early: pd.DataFrame, late: pd.DataFrame, rounds: pd.DataFrame, map_name: str) -> dict:
+    """Count rounds with a sampled A/B/C site change and the most frequent directed changes."""
+    round_keys = ["series_id", "game_id", "round"]
+    if "team_id" in rounds and "team_id" in early and "team_id" in late:
+        round_keys.append("team_id")
+    total = len(rounds.drop_duplicates(round_keys))
+    result = {"rounds": 0, "total": total, "moves": []}
+    identity = [*round_keys, "player_id"]
+    if early.empty or late.empty or not set(identity).issubset(early.columns) or not set(identity).issubset(late.columns):
+        return result
+
+    def zoned(samples: pd.DataFrame) -> pd.DataFrame:
+        data = samples.copy()
+        if "zone" not in data:
+            data["zone"] = [zone(maps.callout(map_name, x, y)) for x, y in zip(data.x, data.y)]
+        return data[identity + ["zone"]].drop_duplicates(identity)
+
+    changes = zoned(early).rename(columns={"zone": "from"}).merge(
+        zoned(late).rename(columns={"zone": "to"}), on=identity, how="inner")
+    changes = changes[changes["from"].isin(("A", "B", "C")) & changes["to"].isin(("A", "B", "C"))
+                      & (changes["from"] != changes["to"])]
+    if changes.empty:
+        return result
+    result["rounds"] = len(changes[round_keys].drop_duplicates())
+    counts = (changes.groupby(["from", "to"]).size().rename("count").reset_index()
+              .sort_values(["count", "from", "to"], ascending=[False, True, True]))
+    result["moves"] = counts.head(3).to_dict("records")
+    return result
 
 
 def formations(samples: pd.DataFrame, rounds: pd.DataFrame, map_name: str) -> dict:
@@ -400,6 +439,10 @@ def pistol_sequence(team_rounds_mine: pd.DataFrame) -> dict:
         result["plants"] = {str(k): int(v) for k, v in pistols.plant.value_counts().items()}
     if "formation" in pistols:
         result["formations"] = {str(k): int(v) for k, v in pistols.formation.dropna().value_counts().items()}
+    if "most_site" in pistols:
+        result["most_sites"] = {str(k): int(v) for k, v in pistols.most_site.fillna("tied").value_counts().items()}
+    else:
+        result["most_sites"] = {}
     for pistol in pistols.itertuples(index=False):
         outcome = "after_won" if bool(pistol.won) else "after_lost"
         selector = team_rounds_mine
@@ -809,17 +852,21 @@ class Spot:
         )
 
 
-def league_rate(spot: Spot, casts: pd.DataFrame, rounds: pd.DataFrame) -> float:
-    """Share of league agent-rounds with this ability cast at the spot or along the same wall."""
+def league_rate_counts(spot: Spot, casts: pd.DataFrame, rounds: pd.DataFrame) -> tuple[int, int]:
+    """League agent-rounds with the ability near this spot, and the denominator for that share."""
     keys = ["series_id", "game_id", "round"]
+    if "team_id" in rounds and "team_id" in casts:
+        keys.append("team_id")
     if rounds.empty or not set(keys + ["agent"]).issubset(rounds.columns):
-        return 0.0
+        return 0, 0
     agent_rounds = rounds.loc[rounds.agent == spot.agent, keys].drop_duplicates()
-    if agent_rounds.empty or casts.empty or not set(keys + ["agent", "ability", "x", "y"]).issubset(casts.columns):
-        return 0.0
+    if agent_rounds.empty:
+        return 0, 0
+    if casts.empty or not set(keys + ["agent", "ability", "x", "y"]).issubset(casts.columns):
+        return 0, len(agent_rounds)
     at_ability = casts.loc[(casts.agent == spot.agent) & (casts.ability == spot.ability)].copy()
     if at_ability.empty:
-        return 0.0
+        return 0, len(agent_rounds)
     x = pd.to_numeric(at_ability.x, errors="coerce")
     y = pd.to_numeric(at_ability.y, errors="coerce")
     if spot.ability in WALL_LINES and spot.line_aim is not None and {"view_x", "view_y"}.issubset(at_ability.columns):
@@ -831,8 +878,49 @@ def league_rate(spot: Spot, casts: pd.DataFrame, rounds: pd.DataFrame) -> float:
         near = at_ability.loc[(distance <= WALL_SAME_M * 100) & same_direction, keys].drop_duplicates()
     else:
         near = at_ability.loc[np.hypot(x - spot.x, y - spot.y) <= 2 * SPOT_RADIUS, keys].drop_duplicates()
-    used = near.merge(agent_rounds, on=keys)
-    return len(used) / len(agent_rounds)
+    used = near.merge(agent_rounds, on=keys).drop_duplicates(keys)
+    return len(used), len(agent_rounds)
+
+
+def league_rate(spot: Spot, casts: pd.DataFrame, rounds: pd.DataFrame) -> float:
+    """Share of league agent-rounds with this ability cast at the spot or along the same wall."""
+    count, total = league_rate_counts(spot, casts, rounds)
+    return count / total if total else 0.0
+
+
+def rounds_won(rounds: pd.DataFrame, map_name: str) -> tuple[int, int]:
+    """Return distinct team-rounds won and played for an already scoped set of player-rounds."""
+    if rounds.empty:
+        return 0, 0
+    data = round_context(rounds, map_name)
+    keys = [column for column in ("series_id", "game_id", "round") if column in data]
+    if not keys:
+        return 0, len(data)
+    for column in ("team_id", "side"):
+        if column in data:
+            keys.append(column)
+    data = data.drop_duplicates(keys)
+    if "won" not in data:
+        return 0, len(data)
+    return int(data.won.fillna(False).sum()), len(data)
+
+
+def op_team_shares(league_pr: pd.DataFrame) -> list[float]:
+    """Main Operator-holder share for every eligible league team on this map and side."""
+    identity = {"series_id", "game_id", "round", "team_id", "player_id", "primary"}
+    if league_pr.empty or not identity.issubset(league_pr.columns):
+        return []
+    data = league_pr.drop_duplicates(["series_id", "game_id", "round", "team_id", "player_id"])
+    shares = []
+    for _, team in data.groupby("team_id"):
+        rounds = team[["series_id", "game_id", "round"]].drop_duplicates()
+        total = len(rounds)
+        if total < OP_TEAM_MIN_ROUNDS:
+            continue
+        holders = [len(holder[["series_id", "game_id", "round"]].drop_duplicates())
+                   for _, holder in team[team.primary == "operator"].groupby("player_id")]
+        shares.append(max(holders, default=0) / total)
+    return shares
 
 
 def spots(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPOT_ROUNDS) -> list[Spot]:
@@ -1019,6 +1107,7 @@ class OpProfile:
     league_opening: float = float("nan")  # share of Operator kills, league, same map and side, that open the round
     league_op_rounds: int = 0  # player-rounds with an Operator in the league reference
     league_rounds: int = 0  # player-rounds in the league reference
+    team_shares: list[float] = field(default_factory=list)  # main-holder share for eligible other teams
 
 
 def operator_profile(pr: pd.DataFrame, map_name: str, side: str, league_pr: pd.DataFrame | None = None,
@@ -1065,7 +1154,7 @@ def operator_profile(pr: pd.DataFrame, map_name: str, side: str, league_pr: pd.D
                      rounds=len(pr.drop_duplicates(["series_id", "game_id", "round"])),
                      angles=operator_angles(kills, map_name, names), league_opening=_league_opening(map_name, side),
                      league_op_rounds=int((league["primary"] == "operator").sum()) if len(league) else 0,
-                     league_rounds=len(league))
+                     league_rounds=len(league), team_shares=op_team_shares(league))
 
 
 def op_bands(t: pd.Series) -> dict[str, float]:

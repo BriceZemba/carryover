@@ -112,8 +112,9 @@ def test_thrown_setup_row_names_its_cast_spot_not_a_nearby_side():
     row = scout._rows(report)
     facts = "\n".join(scout.facts(report)["lines"])
 
-    assert '<span class="loc">thrown from C Site</span>' in row
-    assert "thrown from C Site" in facts
+    assert ('<span class="loc">thrown from C Site, a spot other teams rarely throw it from; '
+            'where it lands varies</span>') in row
+    assert "thrown from C Site, a spot other teams rarely throw it from" in facts
     assert "C Cubby side" not in row
     assert "C Cubby side" not in facts
 

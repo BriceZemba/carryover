@@ -1144,12 +1144,13 @@ async function openOtherSide(index, target) {
   if (!await loaded || !stillOnTarget()) return;
   askQ.value = question; ask();
 }
+// showRow:start
 function showRow(tag) {  // a citation scrolls the report to that row and flashes it
   const d = $("#report").contentDocument; if (!d) return;
-  let el = null;
-  if (/^\\d+$/.test(tag)) el = d.querySelector('.list .row[data-n="' + tag + '"]');
-  else if (/^O\\d+$/.test(tag)) el = d.querySelectorAll(".oprow.spot-row")[Number(tag.slice(1)) - 1];
-  else el = [...d.querySelectorAll("h2")].find(h => /Operator/.test(h.textContent));
+  let el = d.querySelector('[data-tag="' + tag + '"]');
+  if (!el && /^\\d+$/.test(tag)) el = d.querySelector('.list .row[data-n="' + tag + '"]');
+  else if (!el && /^O\\d+$/.test(tag)) el = d.querySelectorAll(".oprow.spot-row")[Number(tag.slice(1)) - 1];
+  else if (!el && tag === "Op") el = [...d.querySelectorAll("h2")].find(h => /Operator/.test(h.textContent));
   if (!el) return;
   const list = el.closest(".list");
   if (list && list.scrollHeight > list.clientHeight + 1) list.scrollTo({top: el.offsetTop - 20, behavior: "smooth"});
@@ -1158,6 +1159,7 @@ function showRow(tag) {  // a citation scrolls the report to that row and flashe
   window.scrollTo({top: y, behavior: "smooth"});
   el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 2400);
 }
+// showRow:end
 async function ask() {
   const code = localStorage.getItem(CODE_KEY), q = askQ.value.trim(), s = slug();
   if (!code) { askLock(); $("#askcode").focus(); return; }

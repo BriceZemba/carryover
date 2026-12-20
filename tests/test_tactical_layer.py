@@ -30,7 +30,8 @@ def _report(items=None, lineups=None, op=None):
     return scout.Report(
         kicker="Opponent scouting", title="Team X", subtitle="Lotus report", map_name="lotus",
         items=items or [], agents=[{"agent": "vyse", "rounds": 20, "series": 4, "players": "Player One"}],
-        kpis=[], lead="", lead_note="", lineups=lineups or [], op=op,
+        kpis=[("33 of 71", "Defense rounds won", "46%; league defense here 48%")],
+        lead="", lead_note="", lineups=lineups or [], op=op,
     )
 
 
@@ -87,7 +88,8 @@ def test_thrown_placeable_with_wide_aim_spread_has_no_direction(monkeypatch):
     assert spot.aim is None
     assert spot.aim_spread > utility.THROWN_MAX_SPREAD
     assert spot.toward == ""
-    assert scout._spot_place_text(spot) == "thrown from A Site, in several directions"
+    assert scout._spot_place_text(spot) == (
+        "thrown from A Site, a spot other teams rarely throw it from; where it lands varies")
 
 
 def test_thrown_counter_names_the_cast_spot_and_direction():
@@ -104,7 +106,8 @@ def test_thin_sample_is_visible_on_setup_rows_and_in_facts():
     report = _report([scout.Item(1, _spot(series=2), "own")])
 
     row = scout._rows(report)
-    line = next(line for line in scout.facts(report)["lines"] if line.startswith("[1]"))
+    fact_lines = [line for line in scout.facts(report)["lines"] if line.startswith("[1]")]
+    line = fact_lines[0]
 
     assert 'thin: 2 series' in row
     assert 'title="thin: 2 series"' in row
@@ -249,12 +252,10 @@ def test_outcome_text_requires_eight_rounds_both_with_and_without():
     assert scout._outcome_text((3, 10, 5, 0)) == "used in every round: nothing to compare"
 
 
-def test_low_win_rate_adds_a_counter_caution_only_after_minimum_sample():
+def test_counter_ideas_do_not_repeat_round_win_rates():
     spot = _spot(rounds=10, of_rounds=25, outcome={"11.0|full": [3, 10, 8, 15]})
-    too_few = _spot(rounds=7, of_rounds=20, outcome={"11.0|full": [2, 7, 8, 13]})
 
-    assert "They won only 3 of 10 rounds with it" in scout._counter(spot, "defender")
-    assert "They won only" not in scout._counter(too_few, "defender")
+    assert "won" not in scout._counter(spot, "defender").casefold()
 
 
 def test_outcome_rows_show_counts_and_share_context_data():
@@ -262,10 +263,13 @@ def test_outcome_rows_show_counts_and_share_context_data():
     report = _report([scout.Item(1, _spot(rounds=30, of_rounds=71, outcome=outcome), "own")])
 
     row = scout._rows(report)
-    line = next(line for line in scout.facts(report)["lines"] if line.startswith("[1]"))
+    fact_lines = [line for line in scout.facts(report)["lines"] if line.startswith("[1]")]
+    line = fact_lines[0]
 
     assert "won 18 of 30 with it (60%) · 14 of 41 without (34%)" in row
-    assert "Outcome: won 18 of 30" in line
+    assert "Outcome:" not in line
+    assert "Outcome: won 18 of 30" in fact_lines[1]
+    assert "won" not in line[line.index("Counter idea"):].casefold()
     assert "Rounds without it include rounds where the player set up elsewhere." in "\n".join(scout.facts(report)["lines"])
     assert 'data-out="{&quot;11.0|full&quot;:[18,30,14,41]}' in row
     assert "Rounds won with and without it: a correlation, not a cause." in scout._key()
@@ -341,14 +345,14 @@ def test_tactical_sections_and_assistant_facts_are_sample_counted(monkeypatch):
     hit_html = scout._site_hits_section(report)
     facts = "\n".join(scout.facts(report)["lines"])
 
-    assert "Where the five stand at 0:20" in formation_html
+    assert "Where the five stand at 0:10" in formation_html
     assert "2 of 5 rounds (40%) · won 1 of 2" in formation_html
     assert "Stacked: 3+ defenders on one site in 1 of 5 rounds" in formation_html
     assert "Where they hit" in hit_html and "Counts all buy types" not in hit_html
     assert 'data-sitebuy="{}"' in hit_html
     assert "Median 1:15 after the buy phase across 2 plants" in hit_html
-    assert "[F1] Formation at 0:20 A2 B2 Mid1: 2 of 5 defense rounds (40%); won 1 of 2." in facts
-    assert "[F5] Stacked at 0:20: 3+ defenders on one site in 1 of 5 defense rounds" in facts
+    assert "[F1] Formation at 0:10 A2 B2 Mid1: 2 of 5 defense rounds (40%); won 1 of 2." in facts
+    assert "[F5] Stacked at 0:10: 3+ defenders on one site in 1 of 5 defense rounds" in facts
     assert "[H1] A plant: 2 of 5 attack rounds (40%); median 1:15 after the buy phase across 2 plants" in facts
     assert "[H0] No plant: 1 of 5 attack rounds (20%); won 0 of 1 (0%)." in facts
 
@@ -398,7 +402,7 @@ def test_formations_and_site_hits_use_only_the_report_series_and_side(monkeypatc
         for s in ("old", "new")
     ])
     monkeypatch.setattr(utility, "team_rounds", lambda map_name: rounds)
-    monkeypatch.setattr(utility, "defender_samples", lambda map_name: samples)
+    monkeypatch.setattr(utility, "defender_samples", lambda map_name, sample_t=utility.FORMATION_T: samples)
     monkeypatch.setattr(utility, "plant_actions", lambda map_name: plants)
     monkeypatch.setattr(utility.maps, "callout", lambda map_name, x, y, **kw: "A Site")
 

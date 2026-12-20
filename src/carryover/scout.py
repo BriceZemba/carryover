@@ -21,7 +21,7 @@ import html
 import json
 import functools
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 
 import numpy as np
@@ -90,6 +90,12 @@ class Item:
     spot: Spot
     layer: str  # "own", "standard" (theirs and a league standard), "league" (league only)
     league_rate: float | None = None
+    reference: Spot | None = None
+    distance_m: float | None = None
+    aim_degrees: float | None = None
+    rate_count: int = 0
+    rate_total: int = 0
+    reason: str = ""
 
 
 @dataclass
@@ -116,6 +122,7 @@ class Report:
     site_hits: dict | None = None
     duels: dict | None = None
     pistol: dict | None = None
+    coverage: str = ""
 
 
 def _is_own(spot: Spot, standards: list[Spot], rate: float) -> bool:
@@ -133,16 +140,77 @@ def _items(own: list[Spot], league: list[Spot], casts: pd.DataFrame | None = Non
         measured = casts is not None and pr is not None
         tagged = []
         for s in mine:
-            rate = utility.league_rate(s, casts, pr) if measured else None
+            rate_count, rate_total = utility.league_rate_counts(s, casts, pr) if measured else (0, 0)
+            rate = rate_count / rate_total if rate_total else (0.0 if measured else None)
             is_own = (_is_own(s, ref, rate) if rate is not None
                       else not any(_same_setup(s, r) for r in ref))
-            tagged.append((s, "own" if is_own else "standard", rate))
+            layer = "own" if is_own else "standard"
+            same_ability = [r for r in ref if r.ability == s.ability]
+            matched = [r for r in same_ability if _same_setup(s, r)]
+            reference = min(matched, key=lambda r: math.hypot(s.x - r.x, s.y - r.y)) if matched else None
+            if layer == "own" and reference is None and same_ability:
+                reference = min(same_ability, key=lambda r: math.hypot(s.x - r.x, s.y - r.y))
+            distance = (math.hypot(s.x - reference.x, s.y - reference.y) / 100
+                        if reference is not None else None)
+            degrees = (utility.angle_diff(s.line_aim, reference.line_aim)
+                       if reference is not None and s.ability in utility.WALL_LINES
+                       and s.line_aim is not None and reference.line_aim is not None else None)
+            ref_rate = reference.share if reference is not None else None
+            ref_count, ref_total = ((reference.rounds, reference.of_rounds)
+                                    if reference is not None else (rate_count, rate_total))
+            if layer == "standard" and reference is not None:
+                use = f"league uses it in {ref_count} of {ref_total} rounds there ({ref_rate:.0%})" if ref_total else "league set-up"
+                reason = (f"Standard: same line as the league's wall at {reference.callout} ({distance:.0f} m, "
+                          f"{degrees:.0f} degrees; {use})" if s.ability in utility.WALL_LINES else
+                          f"Standard: {distance:.0f} m from the league's {reference.label} at {reference.callout} ({use})")
+            elif layer == "standard":
+                rate_text = f"{rate:.0%}" if rate is not None else "not measured"
+                reason = f"Standard: league here {rate_text} ({rate_count} of {rate_total} rounds)"
+            elif reference is not None:
+                rate_text = f"{rate:.0%}" if rate is not None else "not measured"
+                reason = (f"Their own: nearest league {reference.label} {distance:.0f} m away; league here "
+                          f"{rate_text} ({rate_count} of {rate_total} rounds)")
+            else:
+                rate_text = f"{rate:.0%}" if rate is not None else "not measured"
+                reason = (f"Their own: no league {s.label} listed on this map and side; league here "
+                          f"{rate_text} ({rate_count} of {rate_total} rounds)")
+            tagged.append((s, layer, rate, reference, distance, degrees, rate_count, rate_total, reason))
         tagged.sort(key=lambda t: (t[1] != "own", -t[0].share))
-        tagged += [(r, "league", None) for r in ref if not any(_same_setup(r, s) for s in mine)]
-        for s, layer, rate in tagged:
+        tagged += [(r, "league", None, None, None, None, 0, 0, "")
+                   for r in ref if not any(_same_setup(r, s) for s in mine)]
+        for s, layer, rate, reference, distance, degrees, rate_count, rate_total, reason in tagged:
             n += 1
-            items.append(Item(n, s, layer, rate))
+            items.append(Item(n, s, layer, rate, reference, distance, degrees, rate_count, rate_total, reason))
     return items
+
+
+def _display_spot(item: Item) -> Spot:
+    """Use the matched league callout for the label while retaining the team's own marker coordinates."""
+    if item.layer == "standard" and item.reference is not None:
+        return replace(item.spot, callout=item.reference.callout, near=item.reference.near)
+    return item.spot
+
+
+def _item_reason(item: Item) -> str:
+    if item.reason:
+        return item.reason
+    if item.layer == "standard" and item.reference is not None:
+        distance = item.distance_m or 0
+        return f"Standard: {distance:.0f} m from the league's {item.reference.label} at {item.reference.callout}"
+    if item.layer == "standard":
+        rate = f"{item.league_rate:.0%}" if item.league_rate is not None else "not measured"
+        return f"Standard: league here {rate} ({item.rate_count} of {item.rate_total} rounds)"
+    if item.reference is not None:
+        distance = item.distance_m or 0
+        return f"Their own: nearest league {item.reference.label} {distance:.0f} m away"
+    return f"Their own: no league {item.spot.label} listed on this map and side"
+
+
+def _league_rate_phrase(item: Item) -> str:
+    if item.league_rate is None:
+        return ""
+    rate = f"league here {item.league_rate:.0%}"
+    return f"{rate} ({item.rate_count} of {item.rate_total} rounds)" if item.rate_total else rate
 
 
 def _trust(roster: bool, agents_known: bool = False, side: str = "defender") -> list[tuple[str, str, str]]:
@@ -437,7 +505,7 @@ LATE = {  # (side the opponent plays, time band) -> what the timing adds
 }
 
 
-def _counter(s: Spot, side: str) -> str:
+def _counter(s: Spot, side: str, layer: str = "own", rate: float | None = None) -> str:
     """A suggestion for one of their set-ups, from the ability, where it is, when it goes down and the count it
     rests on."""
     band, _ = s.timing
@@ -447,12 +515,7 @@ def _counter(s: Spot, side: str) -> str:
     elif known:
         thing, action = known
         if s.ability in utility.THROWN_PLACED:
-            place = f"thrown from {s.callout}"
-            if s.aim is not None and s.toward:
-                place += f" toward {s.toward}"
-            elif s.aim_spread is not None and s.aim_spread > utility.THROWN_MAX_SPREAD:
-                place += ", in several directions"
-            thing = f"a {s.label} {place}"
+            thing = f"a {s.label} {_spot_place_text(s, layer, rate)}"
             text = f"Expect {thing}, set {PHRASE[band]}. {action}"
         else:
             text = f"Expect {thing} at {s.callout}, set {PHRASE[band]}. {action}"
@@ -469,17 +532,6 @@ def _counter(s: Spot, side: str) -> str:
     if side == "attacker":
         text = (text.replace("rotations", "flanks").replace("rotation", "flank")
                 .replace("rotating", "moving").replace("rotate", "move"))
-    outcome = _overall_outcome(s.outcome)
-    if outcome is not None:
-        won, count, _, without = outcome
-        if count >= utility.OUTCOME_MIN and without >= utility.OUTCOME_MIN and won / count < utility.OUTCOME_HELD:
-            text += f" They won only {won} of {count} rounds with it (a low observed round-win share)."
-    if spawn_flank:
-        return f"{text} ({s.rounds} of {s.of_rounds} rounds with {s.agent.title()})."
-    if outcome is not None:
-        won, count, _, without = outcome
-        if count >= utility.OUTCOME_MIN and without >= utility.OUTCOME_MIN and won / count < utility.OUTCOME_HELD:
-            return f"{text} ({s.rounds} of {s.of_rounds} rounds with {s.agent.title()})."
     return f"{text.rstrip('.')} ({s.rounds} of {s.of_rounds} rounds with {s.agent.title()})."
 
 
@@ -490,11 +542,17 @@ def _overall_outcome(outcomes: dict[str, list[int]]) -> tuple[int, int, int, int
     return tuple(totals)
 
 
-def _spot_place_text(s: Spot) -> str:
+def _spot_place_text(s: Spot, layer: str = "own", rate: float | None = None) -> str:
     if s.ability not in utility.THROWN_PLACED:
         return _side_near(s.near)
     if s.aim is not None and s.toward:
         return f"thrown from {s.callout} toward {s.toward}"
+    if s.aim is None:
+        if layer == "own":
+            league = f" (league here {rate:.0%})" if rate is not None else ""
+            return (f"thrown from {s.callout}, a spot other teams rarely throw it from{league}; "
+                    "where it lands varies")
+        return f"thrown from {s.callout}; where it lands varies"
     if s.aim_spread is not None and s.aim_spread > utility.THROWN_MAX_SPREAD:
         return f"thrown from {s.callout}, in several directions"
     return f"thrown from {s.callout}"
@@ -504,8 +562,9 @@ TAG_HELP = {
     "own": (f"Other teams set it here in under {utility.OWN_MAX_LEAGUE:.0%} of their rounds with this agent. "
             f"For Toxic Screen, the same wall means within {utility.WALL_SAME_M} m and {utility.WALL_SAME_DEG} degrees of aim."),
     "standard": (f"Theirs, and within 6 m of one of the league's main set-ups (Toxic Screen: within "
-                 f"{utility.WALL_SAME_M} m with aim within {utility.WALL_SAME_DEG} degrees) or used there in "
-                 f"{utility.OWN_MAX_LEAGUE:.0%} or more of league rounds."),
+                  f"{utility.WALL_SAME_M} m with aim within {utility.WALL_SAME_DEG} degrees) or used there in "
+                  f"{utility.OWN_MAX_LEAGUE:.0%} or more of league rounds. On defense, an established own set-up "
+                  "with a consistent aim or a non-thrown ability is preferred over a throw with an inconsistent aim."),
     "league": "A main set-up of other teams playing this agent here, which this team does not use. For comparison.",
 }
 
@@ -571,7 +630,7 @@ def _attrs(it: Item) -> str:
              f' data-out="{html.escape(json.dumps(s.outcome if it.layer != "league" else {}, separators=(",", ":")))}"')
     if it.layer != "league":
         extra += f' data-comp="{html.escape(json.dumps(s.by_comp, separators=(",", ":")))}"'
-    return (f'data-n="{it.n}" data-agent="{s.agent}" data-ability="{s.ability}" data-layer="{it.layer}" '
+    return (f'data-tag="{it.n}" data-n="{it.n}" data-agent="{s.agent}" data-ability="{s.ability}" data-layer="{it.layer}" '
             f'data-fam="{FAMILIES.index(s.family)}" data-out-min="{utility.OUTCOME_MIN}" '
             f'data-players="{html.escape(players)}"{extra}')
 
@@ -643,7 +702,7 @@ def _lineup_rows(r: Report) -> str:
         fam = utility.LINEUP_FAMILIES.index(lineup.family)
         toward = f", toward {html.escape(lineup.toward)}" if lineup.toward else ""
         thin = _thin_badge(lineup.series, "series")
-        attributes = (f'data-patch="{html.escape(json.dumps(lineup.by_patch, separators=(",", ":")))}" '
+        attributes = (f'data-tag="L{n}" data-patch="{html.escape(json.dumps(lineup.by_patch, separators=(",", ":")))}" '
                       f'data-buy="{html.escape(json.dumps(lineup.by_buy, separators=(",", ":")))}" '
                       f'data-context="{html.escape(json.dumps(lineup.by_context, separators=(",", ":")))}" '
                       f'data-out="{html.escape(json.dumps(lineup.outcome, separators=(",", ":")))}" '
@@ -670,6 +729,13 @@ def _lineup_rows(r: Report) -> str:
             f'{_lineup_vod_html(lineup)}</div>'
         )
     return "".join(out)
+
+
+def _rotation_moves(moves: list[dict]) -> str:
+    if not moves:
+        return "no site-to-site changes were sampled"
+    parts = [f'{move["from"]} to {move["to"]} ({move["count"]} moves)' for move in moves]
+    return "most often " + ", ".join(parts)
 
 
 def _lineups(r: Report, href: str, box) -> str:
@@ -703,23 +769,26 @@ def _formation_section(r: Report) -> str:
     if r.side != "defender":
         return ""  # formations describe the defense; an attack report shows where they hit instead
     timestamp = f"0:{utility.FORMATION_T:02d}"
-    head = (f'<section class="formations"><h2>Where the five stand at {timestamp}</h2>'
-            '<p class="plain">At 0:20 some teams have already started to rotate: read a stack as where they stand, not where they set up.</p>')
+    head = f'<section class="formations"><h2>Where the five stand at {timestamp}</h2>'
     if r.kicker.startswith("New roster"):
         return head + '<p class="plain">Formations need matches together: shown once the roster has played.</p></section>'
     formation = r.formation or {"total": 0, "top": [], "stacked": {"rounds": 0, "won": 0, "total": 0}}
+    rotations = formation.get("rotations", {"rounds": 0, "total": formation["total"], "moves": []})
+    rotation_text = (f'A defender changed site between 0:{utility.FORMATION_T:02d} and 0:{utility.ROTATION_T:02d} '
+                     f'in {rotations["rounds"]} of {rotations["total"]} rounds; {_rotation_moves(rotations["moves"])}.')
+    head += f'<p class="plain rotation-note" data-tag="F6">{html.escape(rotation_text)}</p>'
     total = formation["total"]
     if not total or not formation["top"]:
         return head + f'<p class="plain">No formation samples were available within {utility.FORMATION_WINDOW} seconds of {timestamp} in {total} defense rounds.</p></section>'
     rows = []
     for row in formation["top"]:
         rows.append(
-            f'<div class="formation-row"><b>{html.escape(row["formation"])}</b>'
+            f'<div class="formation-row" data-tag="F{len(rows) + 1}"><b>{html.escape(row["formation"])}</b>'
             f'<div class="tacticbar"><i style="width:{row["share"] * 100:.0f}%"></i></div>'
             f'<span>{row["rounds"]} of {total} rounds ({row["share"]:.0%}) · won {row["won"]} of {row["rounds"]}</span></div>')
     stacked = formation["stacked"]
     share = stacked["rounds"] / total if total else 0
-    rows.append(f'<p class="plain stacked">Stacked: {utility.FORMATION_STACK}+ defenders on one site in {stacked["rounds"]} of {total} rounds '
+    rows.append(f'<p class="plain stacked" data-tag="F5">Stacked: {utility.FORMATION_STACK}+ defenders on one site in {stacked["rounds"]} of {total} rounds '
                 f'({share:.0%}) · won {stacked["won"]} of {stacked["rounds"]}.</p>')
     return head + '<div class="formation-list">' + "".join(rows) + '</div></section>'
 
@@ -737,7 +806,7 @@ def _site_hits_section(r: Report) -> str:
         name = "Other" if site["zone"] == "other" else site["zone"]
         win_rate = site["won"] / site["plants"] if site["plants"] else 0
         buy_data = html.escape(json.dumps(site.get("by_buy", {}), separators=(",", ":")))
-        rows.append(f'<div class="sitehit-row" data-zone="{html.escape(site["zone"])}" data-sitebuy="{buy_data}">'
+        rows.append(f'<div class="sitehit-row" data-tag="H{i}" data-zone="{html.escape(site["zone"])}" data-sitebuy="{buy_data}">'
                     f'<b>[H{i}] {html.escape(name)}</b>'
                     f'<span class="site-count">{site["plants"]} of {total} attack rounds with a plant here ({site["share"]:.0%})</span>'
                     f'<span class="site-result">Median {utility.clock(site["t_med"])} after the buy phase across {site["plants"]} plants · '
@@ -746,7 +815,7 @@ def _site_hits_section(r: Report) -> str:
     share = without["rounds"] / total
     no_plant_rate = without["won"] / without["rounds"] if without["rounds"] else 0
     buy_data = html.escape(json.dumps(without.get("by_buy", {}), separators=(",", ":")))
-    rows.append(f'<div class="sitehit-row" data-zone="no plant" data-sitebuy="{buy_data}"><b>[H0] No plant</b>'
+    rows.append(f'<div class="sitehit-row" data-tag="H0" data-zone="no plant" data-sitebuy="{buy_data}"><b>[H0] No plant</b>'
                 f'<span class="site-count">{without["rounds"]} of {total} attack rounds ({share:.0%})</span>'
                 f'<span class="site-result">Won {without["won"]} of {without["rounds"]} rounds ({no_plant_rate:.0%})</span></div>')
     return (head + '<p class="plain">Plant times are seconds after the buy phase ends.</p>'
@@ -776,7 +845,7 @@ def _first_duels_section(r: Report) -> str:
                  + (f" ({wins / player['kill_rounds']:.0%})" if player["kill_rounds"] else "")
                  + f" and {losses} of {player['death_rounds']} after losing it"
                  + (f" ({losses / player['death_rounds']:.0%})" if player["death_rounds"] else "") + ".")
-        players.append(f'<div class="duel-row"><b>[D{n}] {html.escape(player["name"])}</b><span>{html.escape(lines)}</span>'
+        players.append(f'<div class="duel-row" data-tag="D{n}"><b>[D{n}] {html.escape(player["name"])}</b><span>{html.escape(lines)}</span>'
                        f'<span class="sub">First-kill times: {html.escape(_duel_bands(player["kill_bands"]))}; '
                        f'first-death times: {html.escape(_duel_bands(player["death_bands"]))}</span></div>')
         facts.append(f"[D{n}] {player['name']}: {lines} First-kill timing { _duel_bands(player['kill_bands']) }; "
@@ -818,25 +887,38 @@ def _pistol_text(result: dict, status: str) -> str:
     return "; ".join(parts) or f"no next rounds recorded after a {status[6:]} pistol"
 
 
+def _pistol_formation_text(data: dict) -> str:
+    total = int(data.get("rounds", 0))
+    repeated = {name: count for name, count in data.get("formations", {}).items() if count >= 2}
+    if repeated:
+        return "Pistol formations at 0:10: " + ", ".join(f"{name} in {count} of {total}" for name, count in repeated.items())
+    sites = data.get("most_sites", {})
+    order = ("C", "A", "B", "tied")
+    parts = [f"on {name} in {sites[name]} of {total} pistol rounds" for name in order[:-1] if sites.get(name)]
+    if sites.get("tied"):
+        parts.append(f"tied in {sites['tied']} of {total}")
+    return "No formation repeated; most defenders " + (", ".join(parts) or "had no site samples") + "."
+
+
 def _pistol_section(r: Report) -> str:
     if r.kicker.startswith("New roster"):
         return ""
-    data = r.pistol or {"rounds": 0, "won": 0, "plants": {}, "formations": {},
+    data = r.pistol or {"rounds": 0, "won": 0, "plants": {}, "formations": {}, "most_sites": {},
                         "after_won": {"rounds": 0, "buys": {}}, "after_lost": {"rounds": 0, "buys": {}}}
     total, won = data["rounds"], data["won"]
     pieces = [f'<section class="pistols"><h2>Pistol and the two rounds after</h2>'
               f'<p class="plain">Won {won} of {total} pistol rounds on this side.</p>']
     if r.side == "attacker":
         plants = ", ".join(f"{zone}: {count} of {total}" for zone, count in data.get("plants", {}).items()) or "no plants recorded"
-        pieces.append(f'<p>Attack pistol plant zones: {html.escape(plants)}.</p>')
+        pieces.append(f'<p data-tag="P1">Attack pistol plant zones: {html.escape(plants)}.</p>')
         facts = f"[P1] Attack pistols: won {won} of {total}; plant zones {plants}."
     else:
-        forms = ", ".join(f"{form}: {count} of {total}" for form, count in data.get("formations", {}).items()) or "no formation samples"
-        pieces.append(f'<p>Defense pistol formations at 0:20: {html.escape(forms)}.</p>')
-        facts = f"[P1] Defense pistols: won {won} of {total}; formations at 0:20 {forms}."
+        forms = _pistol_formation_text(data)
+        pieces.append(f'<p data-tag="P1">{html.escape(forms)}</p>')
+        facts = f"[P1] Defense pistols: won {won} of {total}; {forms}"
     after_won = _pistol_text(data, "after_won")
     after_lost = _pistol_text(data, "after_lost")
-    pieces.append(f'<p>After a won pistol: {html.escape(after_won)}. After a lost pistol: {html.escape(after_lost)}.</p></section>')
+    pieces.append(f'<p data-tag="P2">After a won pistol: {html.escape(after_won)}. After a lost pistol: {html.escape(after_lost)}.</p></section>')
     return "".join(pieces)
 
 
@@ -887,19 +969,21 @@ def _rows(r: Report) -> str:
         who = "" if it.layer == "league" else " · " + " / ".join(s.players)
         league_here = (f" · league here: {it.league_rate:.0%}"
                        if it.layer != "league" and it.league_rate is not None else "")
-        location = _spot_place_text(s)
+        display_spot = _display_spot(it)
+        location = _spot_place_text(display_spot, it.layer, it.league_rate)
         thin = _thin_badge(s.series, "series")
         num = (f'<span class="num ringed">{it.n}</span>' if it.layer == "league"
                else f'<span class="num f{FAMILIES.index(s.family)}">{it.n}</span>')
         counter = (f'<div class="counter"><b>{"What an opponent may try" if r.self_scout else "Counter idea"}:</b> '
-                   f'{html.escape(_counter(s, r.side))}</div>'
+                   f'{html.escape(_counter(_display_spot(it), r.side, it.layer, it.league_rate))}</div>'
                    if it.layer != "league" else "")
+        reason = (f'<div class="reason">{html.escape(_item_reason(it))}</div>' if it.layer != "league" else "")
         plant = (f'<div class="plant-line">{html.escape(_plant_line(s.plants))}</div>'
                  if r.side == "attacker" and it.layer != "league" and s.plants else "")
         out.append(
             f'<div class="row fam{FAMILIES.index(s.family)} layer-{it.layer}" {_attrs(it)}>'
             f'{num}<div class="what"><div class="ab">{html.escape(s.label)}{tag}{thin}</div>'
-            f'<div class="sub"><span class="loc">{html.escape(location)}</span>{html.escape(who)}{league_here}</div>'
+            f'<div class="sub"><span class="loc">{html.escape(location)}</span>{html.escape(who)}{league_here}</div>{reason}'
             f'{_outcome_html(s.outcome) if it.layer != "league" else ""}{plant}</div>'
             f'<div class="share">{_share_bar(s, it.layer)}</div>'
             f'<div class="when"><div>{html.escape(band)}</div><div class="sub">{frac:.0%} · {s.series} series</div></div>'
@@ -915,7 +999,7 @@ def _tooltip_data(r: Report) -> str:
         band, frac = s.timing
         data[it.n] = {
             "t": f"{it.n}. {s.label} · {s.agent.title()}",
-            "l": _spot_place_text(s),
+            "l": _spot_place_text(_display_spot(it), it.layer, it.league_rate),
             "s": f"{s.rounds} of {s.of_rounds} {utility.SIDES[r.side]} rounds ({s.share:.0%})"
                 + (f" · thin: {s.series} series" if s.series < THIN_SERIES else ""),
             "w": f"{frac:.0%} of casts {band}",
@@ -1012,10 +1096,26 @@ def _bands_div(bands: dict[str, float], kills: int) -> str:
     return f'<div class="sub bands">{" · ".join(parts)}</div>'
 
 
-def op_lead(op: utility.OpProfile | None) -> str:
+def _op_reference(op: utility.OpProfile, side: str) -> str:
+    shares = op.team_shares
+    if not shares:
+        return f"No other team had at least {utility.OP_TEAM_MIN_ROUNDS} {utility.SIDES[side]} rounds here."
+    median = float(np.median(shares))
+    top = op.holders[0]["op_rounds"] / op.holders[0]["rounds"] if op.holders and op.holders[0]["rounds"] else 0.0
+    threshold = int(math.floor(top * 100 + 1e-9))
+    count = sum(share > 0 and share * 100 >= threshold for share in shares)
+    return (f"Other teams' main Operator player holds it in a median {median:.0%} of {utility.SIDES[side]} rounds here "
+            f"across {len(shares)} teams; "
+            f"{count} of {len(shares)} teams have one at {threshold}% or more.")
+
+
+def op_lead(op: utility.OpProfile | None, side: str = "defender") -> str:
     """The Operator finding in one sentence, the way a coach would say it."""
-    if op is None or not op.holders:
+    if op is None:
         return ""
+    reference = _op_reference(op, side)
+    if not op.holders:
+        return reference if op.team_shares else ""
     hd = op.holders[0]
     s = f"{hd['name']} holds the Operator in {hd['op_rounds']} of {hd['rounds']} rounds ({hd['op_rounds'] / hd['rounds']:.0%})"
     b = hd.get("bands") or {}
@@ -1030,7 +1130,7 @@ def op_lead(op: utility.OpProfile | None) -> str:
     if mine:
         a = mine[0]
         s += f". Most repeated angle: {_angle_name(a)}, {a.kills} kills in {a.rounds} rounds"
-    return s + "."
+    return s + ". " + reference
 
 
 def _angle_name(a: utility.OpAngle) -> str:
@@ -1066,14 +1166,13 @@ def _operator(r: Report, href: str, box) -> str:
     if op is None:
         return ""
     word = utility.SIDES[r.side]
-    league_holds = (f"an average player holds it in {op.league_share:.1%} of rounds on this map and side "
-                    f"({op.league_op_rounds} of {op.league_rounds} player-rounds)")
-    lead = op_lead(op)
-    head = (f'<h2>Operator on {word}</h2>' + (f'<p class="oplead">{html.escape(lead)}</p>' if lead else "")
+    lead = op_lead(op, r.side)
+    head = (f'<h2 data-tag="Op">Operator on {word}</h2>' + (f'<p class="oplead">{html.escape(lead)}</p>' if lead else "")
             + (f'<p class="opnote">{html.escape(r.op_note)}</p>' if r.op_note else ""))
     if not op.holders:
         return (head + f'<p class="plain">No player held an Operator at the end of the buy phase in more than one of '
-                f'these {op.rounds} {word} rounds. {league_holds}.</p>')
+                f'these {op.rounds} {word} rounds.'
+                + ("" if op.team_shares else f' {html.escape(_op_reference(op, r.side))}') + '</p>')
     x0, y0, w, h = box
 
     def holder(hd: dict) -> str:
@@ -1090,11 +1189,12 @@ def _operator(r: Report, href: str, box) -> str:
                 f'<div class="share"><div class="bar"><span style="width:{hd["op_rounds"] / hd["rounds"] * 100:.0f}%;'
                 f'"></span></div><div class="frac"><b>{hd["op_rounds"] / hd["rounds"]:.0%}</b> '
                 f'<span>{hd["op_rounds"]} of {hd["rounds"]}</span></div>'
-                f'<div class="sub">{html.escape(league_holds)}</div></div><div class="when">{when}</div></div>')
+                f'<div class="sub">{hd["op_rounds"] / hd["rounds"]:.0%} of their {word} rounds</div>'
+                f'</div><div class="when">{when}</div></div>')
 
     holders = "".join(holder(hd) for hd in op.holders)
     angles = "".join(
-        f'<div class="oprow spot-row"><span class="opn">O{k}</span>'
+        f'<div class="oprow spot-row" data-tag="O{k}"><span class="opn">O{k}</span>'
         f'<div class="what"><div class="ab">{html.escape(_angle_name(a))}'
         f'{_thin_badge(a.rounds, "rounds")}</div>'
         f'<div class="sub">{html.escape(" / ".join(a.players))}</div></div>'
@@ -1104,7 +1204,7 @@ def _operator(r: Report, href: str, box) -> str:
         for k, a in enumerate(op.angles, 1)) or (
         f'<p class="sub empty-f">No angle repeats often enough to list (at least {utility.OP_ANGLE_KILLS} kills from one '
         'place into another, in 2 or more rounds).</p>')
-    league = (f"League here: {op.league_opening:.0%} of Operator kills open the round"
+    league = (f"Other teams: {op.league_opening:.0%} of Operator kills open the round"
               if op.league_opening == op.league_opening else "")
     listing = f"""<section class="list"><div class="listhead"><b>Who holds it</b>
     <span>Own rounds with it after the buy phase</span></div>{holders}
@@ -1156,7 +1256,7 @@ h1 { font:600 clamp(32px,4.4vw,48px)/1.05 var(--head); letter-spacing:-.02em; ma
 .print { flex:none; min-height:44px; padding:0 16px; border:1px solid var(--line); border-radius:6px; background:var(--bg);
   cursor:pointer; font-weight:500; }
 .print:hover { background:var(--steel-2); }
-.figs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin:28px 0 0; border-top:1px solid var(--line);
+.figs { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); margin:28px 0 0; border-top:1px solid var(--line);
   border-bottom:1px solid var(--line); }
 .figs > div { padding:16px 20px 16px 0; }
 .figs > div + div { padding-left:20px; border-left:1px solid var(--line); }
@@ -1273,6 +1373,8 @@ svg { width:100%; height:auto; display:block; }
 .bar span.lf2 { background:var(--f2); } .bar span.lf3 { background:var(--lf3); }
 .num.ringed { border:1.5px dashed var(--ink-3); color:var(--ink-2); background:transparent; }
 .ab { font-weight:600; } .sub { color:var(--ink-3); font-size:14px; }
+.reason { color:var(--ink-2); font-size:13px; margin-top:4px; }
+.coverage { color:var(--ink-2); margin:7px 0 0; font-size:14px; max-width:90ch; }
 .tag { display:inline-block; font-size:13px; font-weight:600; line-height:1; padding:4px 7px; border-radius:4px; margin-left:6px;
   vertical-align:1px; white-space:nowrap; }
 .tag.own { background:var(--alarm); color:#fff; }
@@ -1339,7 +1441,7 @@ h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; m
   .brief span { font-weight:500; letter-spacing:.02em; color:#39414a; }
   .ctx { display:none; }
   h1 { font-size:22px; } .subtitle { margin-top:3px; font-size:10.5px; }
-  .figs { grid-template-columns:repeat(4,minmax(0,1fr)); margin-top:8px; }
+  .figs { grid-template-columns:repeat(5,minmax(0,1fr)); margin-top:8px; }
   .figs > div, .figs > div + div { padding:5px 12px; border-left:1px solid var(--line); border-top:0; }
   .figs > div:first-child { border-left:0; padding-left:0; }
   .figs b { font-size:19px; } .figs span { margin-top:2px; } .figs small { font-size:10px; }
@@ -1582,7 +1684,8 @@ if (rows.length || lineupRows.length || siteHitRows.length) applyFilters();
 TAG_WORDS = {"own": f"Their own (other teams set it here in under {utility.OWN_MAX_LEAGUE:.0%} of their rounds)",
              "standard": (f"Standard (theirs, and within 6 m of one of the league's main set-ups; Toxic Screen "
                           f"within {utility.WALL_SAME_M} m and {utility.WALL_SAME_DEG} degrees, or used there in "
-                          f"{utility.OWN_MAX_LEAGUE:.0%} or more of league rounds)"),
+                          f"{utility.OWN_MAX_LEAGUE:.0%} or more of league rounds; on defense the headline prefers "
+                          "an established readable aim or non-thrown set-up)"),
              "league": "League reference only (usual elsewhere, not used by them)"}
 
 
@@ -1591,6 +1694,8 @@ def facts(r: Report) -> dict:
     Tags in brackets ([3], [O1], [Op]) are the ones a reader sees on the page."""
     word = utility.SIDES[r.side]
     lines = [f"{r.kicker}. {r.subtitle}", f"Headline: {r.lead} {r.lead_note}".strip()]
+    if r.coverage:
+        lines.append(r.coverage)
     lines += [f"Figure: {label}: {value}" + (f" ({note})" if note else "") for value, label, note in r.kpis]
     buy_summary = _buy_distribution_text(r.buy_counts)
     if buy_summary:
@@ -1616,17 +1721,18 @@ def facts(r: Report) -> dict:
                  f"{s.rounds} of {s.of_rounds} {word} rounds with {s.agent.title()} ({s.share:.0%}), "
                  f"by {' / '.join(s.players)}")
         league_here = f"; league here {it.league_rate:.0%}" if it.layer != "league" and it.league_rate is not None else ""
-        location = _spot_place_text(s)
+        display_spot = _display_spot(it)
+        location = _spot_place_text(display_spot, it.layer, it.league_rate)
         location_text = location if s.ability in utility.THROWN_PLACED else f"at {location}"
         thin = f" thin: {s.series} series." if s.series < THIN_SERIES else ""
-        line = (f"[{it.n}] {s.label} ({s.agent.title()}), {TAG_WORDS[it.layer]}{league_here}; {location_text}; {whose}; "
+        line = (f"[{it.n}] {s.label} ({s.agent.title()}), {TAG_WORDS[it.layer]}{league_here}; "
+                f"{_item_reason(it) + '; ' if it.layer != 'league' else ''}{location_text}; {whose}; "
                 f"set {band} ({frac:.0%} of casts); {s.series} series.{thin}")
+        outcome = None
         if it.layer != "league":
             line += (f" {'What an opponent may try' if r.self_scout else 'Counter idea'} (a suggestion, not a tested "
-                     f"play): {_counter(s, r.side)}")
+                     f"play): {_counter(display_spot, r.side, it.layer, it.league_rate)}")
             outcome = _overall_outcome(s.outcome)
-            if outcome is not None:
-                line += " Outcome: " + _outcome_text(outcome) + "."
             if r.side == "attacker" and s.plants:
                 line += " " + _plant_line(s.plants) + "."
             if s.vod:
@@ -1637,6 +1743,8 @@ def facts(r: Report) -> dict:
                 line += " By composition: " + "; ".join(
                     f"{', '.join(x.title() for x in k.split('|'))}: {a} of {b} rounds" for k, (a, b) in s.by_comp.items()) + "."
         lines.append(line)
+        if outcome is not None:
+            lines.append(f"[{it.n}] Outcome: {_outcome_text(outcome)}.")
     lineup_suffixes = _lineup_suffixes(r.lineups, r.map_name)
     for n, lineup in enumerate(r.lineups, 1):
         toward = f", toward {lineup.toward}" if lineup.toward else ""
@@ -1655,12 +1763,18 @@ def facts(r: Report) -> dict:
     if r.formation and r.formation.get("total"):
         total = r.formation["total"]
         for n, formation in enumerate(r.formation.get("top", []), 1):
-            lines.append(f"[F{n}] Formation at 0:20 {formation['formation']}: {formation['rounds']} of {total} defense rounds "
+            lines.append(f"[F{n}] Formation at 0:10 {formation['formation']}: {formation['rounds']} of {total} defense rounds "
                          f"({formation['share']:.0%}); won {formation['won']} of {formation['rounds']}.")
         stacked = r.formation.get("stacked", {})
         if stacked:
-            lines.append(f"[F5] Stacked at 0:20: {utility.FORMATION_STACK}+ defenders on one site in {stacked['rounds']} of {total} defense rounds "
+            lines.append(f"[F5] Stacked at 0:10: {utility.FORMATION_STACK}+ defenders on one site in {stacked['rounds']} of {total} defense rounds "
                          f"({stacked['rounds'] / total:.0%}); won {stacked['won']} of {stacked['rounds']}.")
+    if r.formation and r.formation.get("rotations") is not None:
+        rotations = r.formation["rotations"]
+        lines.append(f"[F6] Rotation: a defender changed site between 0:{utility.FORMATION_T:02d} and "
+                     f"0:{utility.ROTATION_T:02d} in {rotations['rounds']} of {rotations['total']} defense rounds; "
+                     f"{_rotation_moves(rotations['moves'])}. Samples are the nearest within "
+                     f"{utility.FORMATION_WINDOW} seconds of each time after the buy phase, not after game start.")
     if r.site_hits and r.site_hits.get("total"):
         total = r.site_hits["total"]
         for n, site in enumerate(r.site_hits.get("sites", []), 1):
@@ -1683,17 +1797,15 @@ def facts(r: Report) -> dict:
             counts = "; ".join(f"{zone} {n} of {r.pistol['rounds']}" for zone, n in r.pistol.get("plants", {}).items())
             lines.append(f"[P1] Attack pistols: won {r.pistol['won']} of {r.pistol['rounds']}; plant zones {counts or 'none recorded'}.")
         else:
-            counts = "; ".join(f"{form} {n} of {r.pistol['rounds']}" for form, n in r.pistol.get("formations", {}).items())
-            lines.append(f"[P1] Defense pistols: won {r.pistol['won']} of {r.pistol['rounds']}; formations at 0:20 {counts or 'none sampled'}.")
+            lines.append(f"[P1] Defense pistols: won {r.pistol['won']} of {r.pistol['rounds']}; "
+                         f"{_pistol_formation_text(r.pistol)}")
         lines.append(f"[P2] After a won pistol: {_pistol_text(r.pistol, 'after_won')}. After a lost pistol: {_pistol_text(r.pistol, 'after_lost')}.")
     op = r.op
     if op is not None:
-        if op_lead(op):
-            lines.append(f"[Op] Operator headline: {op_lead(op)}")
-        lines.append(f"[Op] Operator on {word}: an average player holds it in {op.league_share:.1%} of rounds on this map and side "
-                     f"({op.league_op_rounds} of {op.league_rounds} player-rounds)"
-                     + (f"; {op.league_opening:.0%} of league Operator kills open the round" if op.league_opening == op.league_opening else "")
-                     + "." + (f" {r.op_note}" if r.op_note else ""))
+        operator_intro = op_lead(op, r.side) or _op_reference(op, r.side)
+        if op.league_opening == op.league_opening:
+            operator_intro += f" Other teams' Operator kills open the round in {op.league_opening:.0%} of cases."
+        lines.append(f"[Op] Operator: {operator_intro}" + (f" {r.op_note}" if r.op_note else ""))
         for hd in op.holders:
             n, t_med = hd["kills"], hd.get("t_med", float("nan"))
             kills = (f"{n} kills, {hd.get('opening', 0)} opening kills, median {utility.clock(t_med)} into the round"
@@ -1748,7 +1860,7 @@ def render(r: Report, floor_href: str | None = None, embedded: bool = False, met
 <main data-kind="{kind}" data-side="{r.side}">
 <div class="brief">Carryover scouting brief<span>{html.escape(r.title)} \u00b7 {r.map_name.title()} \u00b7 {word.title()}</span></div>
 <div class="head"><div><p class="ctx">{html.escape(r.kicker)} · {r.map_name.title()} · {word}</p>
-<h1>{html.escape(r.title)}</h1><p class="subtitle">{html.escape(r.subtitle)}</p></div>
+<h1>{html.escape(r.title)}</h1><p class="subtitle">{html.escape(r.subtitle)}</p>{f'<p class="coverage">{html.escape(r.coverage)}</p>' if r.coverage else ''}</div>
 <button type="button" class="print" title="Print, or save as PDF from the print dialog">Print or save PDF</button></div>
 <div class="figs">{figs}</div>
 {f'<p class="buy-note">{html.escape(_buy_distribution_text(r.buy_counts))}</p>' if r.buy_counts else ''}
@@ -1823,7 +1935,10 @@ def _latest_match(pr: pd.DataFrame) -> str:
 
 
 def _rounds(pr: pd.DataFrame) -> int:
-    return len(pr[["series_id", "game_id", "round"]].drop_duplicates())
+    keys = ["series_id", "game_id", "round"]
+    if "team_id" in pr:
+        keys.append("team_id")
+    return len(pr[keys].drop_duplicates())
 
 
 def _buy_counts(pr: pd.DataFrame, map_name: str) -> dict[str, int]:
@@ -1857,11 +1972,16 @@ def _team_tactical_sections(map_name: str, team_id: str, side: str,
             if not team_rounds.empty else team_rounds)
     if side == "defender":
         defense = mine[mine.side == "defender"] if not mine.empty else mine
-        samples = utility.defender_samples(map_name)
-        if not samples.empty:
-            samples = samples[(samples.team_id.astype(str) == str(team_id))
-                              & samples.series_id.astype(str).isin({str(s) for s in series})]
-        return utility.formations(samples, defense, map_name), None
+        early = utility.defender_samples(map_name)
+        late = utility.defender_samples(map_name, utility.ROTATION_T)
+        def restrict(samples):
+            return (samples[(samples.team_id.astype(str) == str(team_id))
+                            & samples.series_id.astype(str).isin({str(s) for s in series})]
+                    if not samples.empty else samples)
+        early, late = restrict(early), restrict(late)
+        formation = utility.formations(early, defense, map_name)
+        formation["rotations"] = utility.rotations(early, late, defense, map_name)
+        return formation, None
     attack = mine[mine.side == "attacker"] if not mine.empty else mine
     plants = utility.plant_actions(map_name)
     if not plants.empty:
@@ -1894,7 +2014,9 @@ def _team_review_sections(map_name: str, team_id: str, side: str, series: set[st
             keys = ["series_id", "game_id", "round", "team_id"]
             form = (samples.groupby(keys).zone.apply(lambda z: utility.formation_string(z.tolist()))
                     .rename("formation").reset_index())
-            scoped = scoped.merge(form, on=keys, how="left")
+            most = (samples.groupby(keys).zone.apply(lambda z: utility.most_site(z.tolist()))
+                    .rename("most_site").reset_index())
+            scoped = scoped.merge(form, on=keys, how="left").merge(most, on=keys, how="left")
     return duels, utility.pistol_sequence(scoped)
 
 
@@ -1907,6 +2029,40 @@ def _agents(pr: pd.DataFrame, own: list[Spot]) -> list[dict]:
         out.append({"agent": agent, "rounds": _rounds(g), "series": g.series_id.nunique(),
                     "players": " / ".join(str(names.get(p, p)) for p in who.index[:2])})
     return out
+
+
+def _roster_coverage(ids: list[str], names: dict[str, str], pr: pd.DataFrame, map_name: str,
+                     side: str, selected_agents: list[str] | None) -> str:
+    covered, missing, used_agents = [], [], set()
+    for player_id in ids:
+        rows = pr[pr.player_id.astype(str) == str(player_id)] if "player_id" in pr else pr.iloc[0:0]
+        player_name = str(names.get(player_id, player_id))
+        agents = sorted(set(rows.agent.astype(str)) - {""}, key=str.casefold) if not rows.empty else []
+        if agents:
+            covered.append(f"{player_name} ({', '.join(agent.title() for agent in agents)})")
+            used_agents.update(agent.casefold() for agent in agents)
+        else:
+            missing.append(player_name)
+    line = (f"History on {map_name.title()} {utility.SIDES[side]} for {len(covered)} of {len(ids)} players: "
+            + (", ".join(covered) if covered else "none"))
+    if missing:
+        no_history = " and ".join(missing)
+        candidates = [agent.strip().lower() for agent in (selected_agents or [])
+                      if agent.strip().lower() not in used_agents]
+        hint = f": for {', '.join(agent.title() for agent in candidates)}, read the grey league set-ups" if candidates else ": read the grey league set-ups"
+        line += f". None for {no_history}{hint}."
+    else:
+        line += "."
+    return line
+
+
+def _round_wins_kpi(pr: pd.DataFrame, league_pr: pd.DataFrame, map_name: str, side: str) -> tuple[str, str, str]:
+    won, total = utility.rounds_won(pr, map_name)
+    league_won, league_total = utility.rounds_won(league_pr, map_name)
+    own_rate = won / total if total else 0.0
+    league_rate = league_won / league_total if league_total else 0.0
+    note = f"{own_rate:.0%} ({won} of {total}); league {utility.SIDES[side]} here {league_rate:.0%} ({league_won} of {league_total})"
+    return f"{won} of {total}", f"{utility.SIDES[side].title()} rounds won", note
 
 
 def _league_layer(map_name: str, agents: set[str], before: str | None, exclude_team=None, exclude_players=None,
@@ -1940,13 +2096,17 @@ def method_notes(word: str = "defense or attack") -> list[str]:
         f"marked Their own only when no shown reference set-up of the same ability lies within {2 * SPOT_RADIUS // 100} m "
         f"(for Toxic Screen, within {utility.WALL_SAME_M} m and {utility.WALL_SAME_DEG} degrees of aim) "
         f"and fewer than {utility.OWN_MAX_LEAGUE:.0%} of league rounds with that agent used the ability within that distance; "
-        "otherwise it is Standard.",
+        "otherwise it is Standard. A matched Standard uses the league callout for its label, but the marker stays at "
+        "the team's cast spot. For the defense headline, a throw with inconsistent aim is chosen only when no "
+        "established own set-up has consistent aim or a non-thrown ability.",
         "Set-up circles mark where a placed ability was cast. For Razorvine, Nanoswarm, Cyber Cage, Barrier Mesh, "
         "Spycam and Chokehold, GRID records the thrower's position and view direction, not the landing point; a consistent "
-        "aim is drawn as an arrow, and wider directions are labelled as several directions.",
+        "aim is drawn as an arrow. When a placed throw has no consistent aim, the report describes its cast spot "
+        "and says where it lands varies, rather than implying it sits at the thrower's position.",
         f"Defense formations use each defender's closest position sample to {utility.FORMATION_T}s after the buy phase, "
-        f"within {utility.FORMATION_WINDOW}s on either side. Non-site zones count as rotating. The sample time is "
-        "after the buy phase, not from the game-start event.",
+        f"within {utility.FORMATION_WINDOW}s on either side. Rotations compare that sample with the closest sample to "
+        f"{utility.ROTATION_T}s, and count only changes from one of A/B/C to another; Mid and other zones do not count. "
+        "Both sample times are after the buy phase, not from the game-start event.",
         f"Buy type uses the team's mean loadout at freeze-end: pistol on rounds {utility.PISTOL_ROUNDS[0]} and "
         f"{utility.PISTOL_ROUNDS[1]} (overtime rounds are classified by loadout); otherwise eco below {utility.BUY_ECO}, force below {utility.BUY_FULL}, and full at or above "
         f"{utility.BUY_FULL}.",
@@ -1955,8 +2115,12 @@ def method_notes(word: str = "defense or attack") -> list[str]:
         "site-hit counts follow the Buy filter.",
         f"First duels are the first kill of each round (ties use stored event order); player rows need at least "
         f"{utility.OPENING_MIN} duels. League timing is first kills by other teams on this map and side.",
-        "Pistol rounds are rounds 1 and 13; follow-up buys and round results cover the next two rounds after each pistol.",
-        "Operator: rounds where a player held it at the end of the buy phase. An angle is the named location of the "
+        f"Pistol rounds are rounds {utility.PISTOL_ROUNDS[0]} and {utility.PISTOL_ROUNDS[1]}; defense pistol formations "
+        f"use the 0:{utility.FORMATION_T:02d} sample and are listed only when repeated. Otherwise the most-defended "
+        "site is summarized, including ties. Follow-up buys and round results cover the next two rounds after each pistol.",
+        f"Operator: rounds where a player held it at the end of the buy phase. The league reference is the median main-holder "
+        f"share among other teams with at least {utility.OP_TEAM_MIN_ROUNDS} rounds on this map and side; the count above "
+        "the subject's threshold uses that same set of teams. An angle is the named location of the "
         "shooter and of the victim, both read at the kill, kept with at least "
         f"{utility.OP_ANGLE_KILLS} kills in 2 or more rounds; the map draws it between the two named locations. "
         "An opening kill is the first kill of the round; times run from the end of the buy phase.",
@@ -1979,21 +2143,20 @@ def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender"
     own = [it for it in mine if it.layer == "own"]
     established_own = [it for it in own if it.spot.series >= THIN_SERIES]
     pool = established_own or mine
-    best_rank = max(rank(it)[0] for it in pool)
     if side == "defender" and established_own:
         readable = [it for it in established_own
                     if it.spot.ability not in utility.THROWN_PLACED or it.spot.aim is not None]
-        close_readable = [it for it in readable if rank(it)[0] >= best_rank - 0.05]
-        if close_readable:
-            pool = close_readable
+        if readable:
+            pool = readable
     top = max(pool, key=rank)
     s = top.spot
     band, frac = s.timing
     word = utility.SIDES[side]
-    place = _spot_place_text(s)
+    place = _spot_place_text(_display_spot(top), top.layer, top.league_rate)
     at = place if s.ability in utility.THROWN_PLACED else f"at {place}"
     own_lead = top.layer == "own"
-    marks = ([f"league here {top.league_rate:.0%}"] if top.league_rate is not None else []) + (
+    has_inline_rate = s.ability in utility.THROWN_PLACED and s.aim is None
+    marks = ([_league_rate_phrase(top)] if top.league_rate is not None and not has_inline_rate else []) + (
         [f"{s.series} series, thin evidence"] if s.series < THIN_SERIES else [])
     rate = f" ({'; '.join(marks)})" if marks else ""
     label = f"Their own: expect {s.agent.title()}'s {s.label} {at}" if own_lead else (
@@ -2003,14 +2166,17 @@ def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender"
     count = (f"{len(own)} of their {len(mine)} set-ups {'is' if len(own) == 1 else 'are'} their own."
              if len(mine) > 1 else "")
     if top.layer == "own":
-        rate_note = f": league here {top.league_rate:.0%}" if top.league_rate is not None else ""
-        note = f"Other teams rarely set it there{rate_note}, so general preparation would miss it."
+        rate_note = f" ({_league_rate_phrase(top)})" if top.league_rate is not None else ""
+        if has_inline_rate:
+            note = f"Other teams rarely throw it from that spot{rate_note}; where it lands varies."
+        else:
+            note = f"Other teams rarely set it there{rate_note}, so general preparation would miss it."
         if count:
             note += " " + count
     elif own:
         o = max(own, key=rank)
-        rate_note = f", league here {o.league_rate:.0%}" if o.league_rate is not None else ""
-        own_location = _spot_place_text(o.spot)
+        rate_note = f", {_league_rate_phrase(o)}" if o.league_rate is not None else ""
+        own_location = _spot_place_text(_display_spot(o), o.layer, o.league_rate)
         own_at = own_location if o.spot.ability in utility.THROWN_PLACED else f"at {own_location}"
         thin = f" ({o.spot.series} series, thin evidence)" if o.spot.series < THIN_SERIES else ""
         note = (f"That one is a league standard. Their strongest own set-up: {o.spot.label} "
@@ -2025,9 +2191,8 @@ def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender"
                 f"{outcome[2]} of {outcome[3]} without it. " + note)
     most_used = max(mine, key=lambda it: (it.spot.rounds, it.spot.share))
     if most_used.layer == "standard" and most_used is not top:
-        standard_rate = (f", league here {most_used.league_rate:.0%}"
-                         if most_used.league_rate is not None else "")
-        standard_location = _spot_place_text(most_used.spot)
+        standard_rate = f", {_league_rate_phrase(most_used)}" if most_used.league_rate is not None else ""
+        standard_location = _spot_place_text(_display_spot(most_used), most_used.layer, most_used.league_rate)
         standard_at = (standard_location if most_used.spot.ability in utility.THROWN_PLACED
                        else f"at {standard_location}")
         note += (f" Their most used set-up is a league standard: {most_used.spot.agent.title()}'s "
@@ -2036,11 +2201,17 @@ def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender"
     return lead, note.strip()
 
 
-def _league_rounds(map_name: str, side: str, before: str | None) -> pd.DataFrame:
+def _league_rounds(map_name: str, side: str, before: str | None, exclude_team=None,
+                   exclude_players=None) -> pd.DataFrame:
     pr = habits.player_rounds()
     pr = pr[(pr["map"] == map_name) & (pr.side == side) & (pr.agent != "")]
     if before:
         pr = pr[pr.series_id.map(utility.series_dates()) < before]
+    if exclude_team is not None and "team_id" in pr:
+        pr = pr[pr.team_id.astype(str) != str(exclude_team)]
+    if exclude_players and "player_id" in pr:
+        excluded = {str(player) for player in exclude_players}
+        pr = pr[~pr.player_id.astype(str).isin(excluded)]
     return pr
 
 
@@ -2060,6 +2231,7 @@ def team_report(team: str, map_name: str, before: str | None = None, after: str 
                    if len(pr) else [])
     league, league_casts, league_pr = _league_layer(
         map_name, {s.agent for s in own}, before, exclude_team=team_id, side=side)
+    league_round_pr = _league_rounds(map_name, side, before, exclude_team=team_id)
     items = _items(own, league, league_casts, league_pr)
     agent_stats = _agents(pr, own)
     name = teams[team_id]
@@ -2085,8 +2257,9 @@ def team_report(team: str, map_name: str, before: str | None = None, after: str 
         lineups=own_lineups,
         buy_counts=_buy_counts(pr, map_name),
         formation=formation_data, site_hits=site_hit_data, duels=duel_data, pistol=pistol_data,
-        op=utility.operator_profile(pr, map_name, side, _league_rounds(map_name, side, before)),
+        op=utility.operator_profile(pr, map_name, side, league_round_pr),
         kpis=[(str(_rounds(pr)), f"{word.title()} rounds", f"{pr.series_id.nunique()} series"),
+              _round_wins_kpi(pr, league_round_pr, map_name, side),
               (str(sum(it.layer != 'league' for it in items)), "Set-ups listed", "used in 15%+ of rounds"),
               (str(n_own), "Their own", f"no shown standard within {2 * SPOT_RADIUS // 100} m (Toxic Screen: {utility.WALL_SAME_M} m and {utility.WALL_SAME_DEG}° aim); league rate here under {utility.OWN_MAX_LEAGUE:.0%}"),
               (_latest_match(pr), "Latest match", "")],
@@ -2100,20 +2273,23 @@ def roster_report(players: list[str], map_name: str, before: str, check_team: st
     ids = [_resolve(pn, p, "player") for p in players]
     word = utility.SIDES[side]
     casts, pr = utility.scope(map_name, players=ids, before=before, side=side)
+    if agents:
+        agents = [a.strip().lower() for a in agents]
     own = shown(utility.spots(casts, pr))
     own_lineups = utility.lineups(utility.thrown_scope(map_name, pr, side), pr) if len(pr) else []
     if agents:  # agents seen in their first match: keep the players' set-ups and the standards for those agents
-        agents = [a.strip().lower() for a in agents]
         own = [x for x in own if x.agent in agents]
         own_lineups = [ln for ln in own_lineups if ln.agent in agents]
     own_lineups = utility.shown_lineups(own_lineups)
     league, league_casts, league_pr = _league_layer(
         map_name, set(agents) if agents else {x.agent for x in own}, before, exclude_players=ids, side=side)
     items = _items(own, league, league_casts, league_pr)
+    league_round_pr = _league_rounds(map_name, side, before, exclude_players=ids)
     teams = utility.team_names()
     came_from = pr.groupby("team_id").series_id.nunique().sort_values(ascending=False)
     roster = ", ".join(str(pn.get(i, i)) for i in ids)
     agent_stats = _agents(pr, own)
+    coverage = _roster_coverage(ids, pn, pr, map_name, side, agents)
     lead, note = _lead("these players", map_name, items, side, {a["agent"]: a["series"] for a in agent_stats})
     n_own = sum(it.layer == "own" for it in items)
     report = Report(
@@ -2124,12 +2300,14 @@ def roster_report(players: list[str], map_name: str, before: str, check_team: st
         map_name=map_name, items=items, agents=agent_stats, side=side,
         lineups=own_lineups,
         buy_counts=_buy_counts(pr, map_name),
-        op=utility.operator_profile(pr, map_name, side, _league_rounds(map_name, side, before)),
+        op=utility.operator_profile(pr, map_name, side, league_round_pr),
         kpis=[(str(_rounds(pr)), f"{word.title()} rounds on record", f"{pr.series_id.nunique()} series"),
+              _round_wins_kpi(pr, league_round_pr, map_name, side),
               (str(sum(it.layer != 'league' for it in items)), "Set-ups from their history", "used in 15%+ of rounds"),
               (str(n_own), "Their own", f"no shown standard within {2 * SPOT_RADIUS // 100} m; league rate here under {utility.OWN_MAX_LEAGUE:.0%}"),
               (str(len(came_from)), "Previous teams", ", ".join(str(teams.get(t, t)) for t in came_from.index[:2]))],
-        lead=lead, lead_note=note, trust=_trust(roster=True, agents_known=bool(agents), side=side),
+        lead=lead, lead_note=note, coverage=coverage,
+        trust=_trust(roster=True, agents_known=bool(agents), side=side),
         evidence=_evidence(pr, casts, [
             "Built from each player's own history before " + _fmt(before) + ", on these teams: "
             + ", ".join(f"{teams.get(t, t)} ({n} series)" for t, n in came_from.items()) + "."], side),

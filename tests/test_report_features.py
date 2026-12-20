@@ -266,7 +266,9 @@ def test_site_guard_accepts_a_small_aggregate_report(tmp_path):
     report.mkdir()
     tipdata = {"1": {"t": "title", "l": "location", "s": "share", "w": "when", "p": "players"}}
     (report / "x.html").write_text(
-        '<main data-kind="team" data-side="defender"><section class="formations"></section>'
+        '<main data-kind="team" data-side="defender"><div class="figs">Defense rounds won</div>'
+        '<section class="formations"><h2>Where the five stand at 0:10</h2>'
+        '<p class="rotation-note" data-tag="F6">between 0:10 and 0:30</p></section>'
         '<section class="firstduels"></section><section class="pistols"></section></main>'
         '<g class="spot fam0"><circle /><circle /></g>'
         '<script type="application/json" id="tipdata">'
@@ -304,6 +306,7 @@ def test_site_guard_requires_tactical_sections_and_counted_percentages(tmp_path)
 
     path.write_text(
         '<main data-kind="team" data-side="attacker">'
+        '<div class="figs">Attack rounds won</div>'
         '<section class="firstduels"></section><section class="pistols"></section>'
         '<section class="sitehits"><div class="sitehit-row" data-sitebuy="{}"><b>[H1] A</b>'
         '<span>2 of 5 attack rounds with a plant here (40%)</span>'

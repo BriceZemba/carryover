@@ -131,7 +131,8 @@ def test_lineup_section_is_aggregate_and_has_vod_facts_and_printable_map(monkeyp
     lineup = _lineup(points=[[9876, 5432], [9880, 5435], [9883, 5431]])
     report = scout.Report(
         kicker="Opponent scouting", title="Team X", subtitle="Ascent report", map_name="synthetic",
-        items=[], agents=[], kpis=[], lead="", lead_note="", lineups=[lineup],
+        items=[], agents=[], kpis=[("33 of 71", "Defense rounds won", "46%; league defense here 48%")],
+        lead="", lead_note="", lineups=[lineup],
     )
     monkeypatch.setattr(maps, "floor_png", lambda *args, **kwargs: (b"", (0, 0, 100, 100)))
     monkeypatch.setattr(maps, "callouts", lambda map_name: [])
@@ -161,7 +162,8 @@ def test_site_guard_accepts_aggregate_lineup_and_refuses_extra_centres_and_coord
     lineup = _lineup()
     report = scout.Report(
         kicker="Opponent scouting", title="Team X", subtitle="Ascent report", map_name="synthetic",
-        items=[], agents=[], kpis=[], lead="", lead_note="", lineups=[lineup],
+        items=[], agents=[], kpis=[("33 of 71", "Defense rounds won", "46%; league defense here 48%")],
+        lead="", lead_note="", lineups=[lineup],
     )
     monkeypatch.setattr(maps, "floor_png", lambda *args, **kwargs: (b"", (0, 0, 100, 100)))
     monkeypatch.setattr(maps, "callouts", lambda map_name: [])

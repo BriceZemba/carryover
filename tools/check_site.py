@@ -54,6 +54,14 @@ def problems(root: Path) -> list[str]:
                 out.append(f"{rel}: assistant file must hold only a title and text lines")
             elif any(re.search(r"\b(x|y|vx|vy)\s*[=:]\s*-?\d", x) for x in d["lines"]):
                 out.append(f"{rel}: assistant file holds coordinates")
+            else:
+                page = p.with_suffix(".html")
+                if page.exists():
+                    page_text = page.read_text(encoding="utf-8")
+                    for line in d["lines"]:
+                        for tag in re.findall(r"\[([A-Za-z]*\d+|Op)\]", line):
+                            if f'data-tag="{tag}"' not in page_text:
+                                out.append(f"{rel}: facts tag [{tag}] has no matching report row")
             continue
         report_kind = re.search(r'<main data-kind="(team|self|roster)" data-side="(defender|attacker)">', text)
         if report_kind is None:
@@ -67,11 +75,17 @@ def problems(root: Path) -> list[str]:
                 out.append(f"{rel}: unexpected formation section on an attack report")
             elif formation_section is not None:
                 body = formation_section.group(1)
-                n_rows = body.count('<div class="formation-row">')
+                n_rows = len(re.findall(r'<div class="formation-row"', body))
                 measured = len(re.findall(r'\d+ of \d+ rounds \(\d+%\)', body))
                 wins = len(re.findall(r'won \d+ of \d+', body))
                 if measured < n_rows or wins < n_rows:
                     out.append(f"{rel}: formation percentages or wins lack round counts ({n_rows} rows, {measured} shares, {wins} wins)")
+                if "Where the five stand at 0:10" not in body:
+                    out.append(f"{rel}: formation section does not name the 0:10 sample")
+                if kind != "roster" and ("between 0:10 and 0:30" not in body or 'data-tag="F6"' not in body):
+                    out.append(f"{rel}: defense rotation line or citation tag is missing")
+                if kind == "roster" and "Formations need matches together" not in body:
+                    out.append(f"{rel}: roster formation coverage note is missing")
             site_section = re.search(r'<section class="sitehits">(.*?)</section>', text, re.S)
             expected_site_hits = kind != "roster" and side == "attacker"
             if expected_site_hits and site_section is None:
@@ -112,6 +126,18 @@ def problems(root: Path) -> list[str]:
             if not any(text in outcome for text in ("too few rounds", "used in every round: nothing to compare")) and not re.fullmatch(
                     r"won \d+ of \d+ with it \(\d+%\) · \d+ of \d+ without \(\d+%\)", outcome):
                 out.append(f"{rel}: outcome percentages lack round counts")
+        colored_rows = len(re.findall(r'<div class="row fam\d+ layer-(?:own|standard)"', text))
+        if text.count('class="reason"') < colored_rows:
+            out.append(f"{rel}: a set-up row is missing its Standard/Their own reason")
+        counters = re.findall(r'<div class="counter">(.*?)</div>', text, re.S)
+        if any(re.search(r"\bwon\b", counter, re.I) for counter in counters):
+            out.append(f"{rel}: a counter idea contains a round-win statement")
+        if report_kind is not None:
+            kind = report_kind.group(1)
+            if not re.search(r'<div class="figs">.*?rounds won', text, re.S | re.I):
+                out.append(f"{rel}: rounds-won KPI is missing")
+            if kind == "roster" and 'class="coverage"' not in text:
+                out.append(f"{rel}: roster history coverage line is missing")
         spots = len(re.findall(r'<g class="spot ', text))
         lineup_starts = len(re.findall(r'<g class="lineup ', text))
         lineup_groups = re.findall(r'<g class="lineup [^"]+" data-ln="\d+">(.*?)</g>', text, re.S)

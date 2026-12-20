@@ -47,7 +47,8 @@ def test_ability_counter_covers_every_placeable_side_pair_with_valid_text():
 def test_cyber_cage_counter_uses_location_timing_and_round_count():
     text = scout._counter(_spot(), "defender")
 
-    assert text.startswith("Expect a Cyber Cage thrown from C Site, set before the round starts.")
+    assert text.startswith("Expect a Cyber Cage thrown from C Site, a spot other teams rarely throw it from; "
+                           "where it lands varies, set before the round starts.")
     assert text.endswith("(34 of 38 rounds with Cypher).")
     assert ".." not in text
 
@@ -82,7 +83,7 @@ def test_lead_ranks_own_setup_and_mentions_defense_rounds():
 
     assert lead.startswith("Their own: expect Cypher's")
     assert "34 of 38 defense rounds" in lead
-    assert note.startswith("Other teams rarely set it there")
+    assert note.startswith("Other teams rarely throw it from that spot")
 
 
 def test_standard_lead_note_names_the_strongest_own_setup():

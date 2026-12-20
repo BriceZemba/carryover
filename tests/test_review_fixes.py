@@ -237,7 +237,7 @@ def test_counter_and_outcome_wording_for_attack_spawn_and_missing_control():
     spawn = _spot(ability="shear")
     spawn.callout = "Attacker Spawn"
     flank = scout._counter(spawn, "attacker")
-    assert flank == "It watches the flank at Attacker Spawn: do not lurk through it alone; clear it with utility or two players. (10 of 20 rounds with Viper)."
+    assert flank == "It watches the flank at Attacker Spawn: do not lurk through it alone; clear it with utility or two players (10 of 20 rounds with Viper)."
     assert "rotat" not in flank.casefold()
     assert scout._outcome_text((8, 8, 0, 0)) == "used in every round: nothing to compare"
     assert scout._outcome_text((12, 20, 2, 7)) == "too few rounds without it to compare"
@@ -251,7 +251,8 @@ def test_operator_counts_and_angle_citation_labels_match_facts():
     report = scout.Report("Opponent scouting", "X", "Lotus", "lotus", [], [], [], "", "", op=op)
 
     facts = "\n".join(scout.facts(report)["lines"])
-    assert "an average player holds it in 3.2% of rounds on this map and side (32 of 1000 player-rounds)" in facts
+    assert "an average player holds it" not in facts
+    assert "No other team had at least 20 defense rounds here" in facts
     assert "[O1] Operator angle" in facts
     assert "[A1] Operator angle" not in facts
 
@@ -270,7 +271,7 @@ def test_wall_rule_is_explained_in_key_and_method_notes():
     assert any("Toxic Screen" in line and "15 m" in line and "20 degrees" in line for line in scout.method_notes())
 
 
-def test_defense_headline_prefers_readable_established_setup_within_interval_margin():
+def test_defense_headline_strictly_prefers_readable_established_setup():
     noisy = _spot(ability="razorvine", rounds=30, of_rounds=40)
     noisy.aim_spread = 90
     readable = _spot(ability="trapwire", rounds=29, of_rounds=40)
