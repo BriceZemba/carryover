@@ -648,65 +648,60 @@ def post_plant(team_rounds_subject: pd.DataFrame, plants: pd.DataFrame, kills: p
     return output
 
 
-def _position_map_summary(position_rows: pd.DataFrame, site_rounds: pd.DataFrame,
-                          round_keys: list[str]) -> tuple[list[dict], int, int, int]:
-    if position_rows.empty or site_rounds.empty:
-        return [], 0, len(site_rounds), len(site_rounds)
-    by_round = (position_rows[round_keys + ["plant_zone", "callout"]].drop_duplicates()
-                .groupby(["callout", "plant_zone"], sort=True))
-    grouped = []
-    for (name, site), group in by_round:
-        grouped.append({"name": str(name), "site": str(site), "rounds": len(group[round_keys].drop_duplicates())})
-    counts = pd.DataFrame(grouped)
-    if counts.empty:
-        return [], 0, len(site_rounds), len(site_rounds)
-    callouts = []
-    for name, group in counts.groupby("name", sort=True):
-        by_site = {str(row.site): int(row.rounds) for row in group.itertuples()}
-        total = sum(by_site.values())
-        if total < PP_MAP_MIN_ROUNDS:
+def _position_map(rows: pd.DataFrame, round_keys: list[str]) -> list[dict]:
+    """Rounds with at least one living player at each named callout, split by plant site."""
+    if rows.empty:
+        return []
+    seen = rows[round_keys + ["plant_zone", "callout"]].drop_duplicates()
+    out = []
+    for name, group in seen.groupby("callout", sort=True):
+        if len(group) < PP_MAP_MIN_ROUNDS:
             continue
-        callouts.append({"name": str(name), "rounds": total,
-                         "by_site": dict(sorted(by_site.items(), key=lambda item: (-item[1], item[0])))})
-    callouts.sort(key=lambda row: (-row["rounds"], row["name"].casefold()))
-    measured = len(position_rows[round_keys].drop_duplicates())
-    return callouts, measured, len(site_rounds) - measured, len(site_rounds)
+        by_site = group.groupby("plant_zone").size().to_dict()
+        out.append({"name": str(name), "rounds": len(group),
+                    "by_site": {str(site): int(n) for site, n in
+                                sorted(by_site.items(), key=lambda item: (-item[1], item[0]))}})
+    out.sort(key=lambda row: (-row["rounds"], row["name"].casefold()))
+    return out
 
 
 def _plant_position_rows(positions: pd.DataFrame, plants: pd.DataFrame, rounds: pd.DataFrame,
                          map_name: str, dt: int, side: str) -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
+    """The subject team's living players at one snapshot, and every planted round with taken = snapshot recorded.
+
+    positions must hold both teams: a round where only the opponents have rows was recorded, with nobody of
+    the subject team alive. It counts as zero players alive, not as a missing snapshot.
+    """
     base = ["series_id", "game_id", "round"]
     empty = pd.DataFrame(columns=[*base, "team_id", "plant_zone", "player_id", "callout", "zone"])
+    no_rounds = pd.DataFrame(columns=[*base, "team_id", "plant_zone", "taken"])
     if rounds.empty:
-        return empty, pd.DataFrame(columns=[*base, "team_id", "zone"]), base
-    subject = rounds.copy()
-    if "side" in subject:
-        subject = subject[subject.side == side]
+        return empty, no_rounds, base
+    subject = rounds[rounds.side == side] if "side" in rounds else rounds
     round_keys = _round_keys(subject, team=True)
-    if not round_keys:
-        return empty, pd.DataFrame(columns=[*base, "team_id", "zone"]), base
-    subject = subject[round_keys].drop_duplicates()
     planted = _plant_events(plants, map_name).drop_duplicates(base, keep="first")
-    site_rounds = subject.merge(planted[base + ["zone"]], on=base, how="inner").rename(
-        columns={"zone": "plant_zone"})
-    if site_rounds.empty:
+    site_rounds = (subject[round_keys].drop_duplicates()
+                   .merge(planted[base + ["zone"]], on=base, how="inner").rename(columns={"zone": "plant_zone"}))
+    site_rounds["taken"] = False
+    if site_rounds.empty or positions.empty:
         return empty, site_rounds, round_keys
-    if positions.empty or not set(base + ["dt", "x", "y"]).issubset(positions.columns):
-        return empty, site_rounds, round_keys
-    snapshots = positions[positions.dt == dt].copy()
-    if "side" in snapshots:
-        snapshots = snapshots[snapshots.side == side]
-    position_keys = [key for key in round_keys if key in snapshots.columns]
-    if len(position_keys) != len(round_keys):
-        return empty, site_rounds, round_keys
-    selected = snapshots.merge(site_rounds[round_keys + ["plant_zone"]], on=round_keys, how="inner")
-    if selected.empty:
-        return empty, site_rounds, round_keys
+    snapshots = positions[positions.dt == dt]
+    recorded = set(snapshots[base].drop_duplicates().itertuples(index=False, name=None))
+    site_rounds["taken"] = [key in recorded for key in site_rounds[base].itertuples(index=False, name=None)]
+    selected = (snapshots[snapshots.side == side]
+                .merge(site_rounds[round_keys + ["plant_zone"]], on=round_keys, how="inner")
+                .drop_duplicates([*round_keys, "player_id"]))
     selected["callout"] = [maps.callout(map_name, x, y) for x, y in zip(selected.x, selected.y)]
     selected["zone"] = selected.callout.map(zone)
-    identity = [*round_keys, "player_id"] if "player_id" in selected else round_keys
-    selected = selected.drop_duplicates(identity + ["plant_zone"])
     return selected, site_rounds, round_keys
+
+
+def _alive_summary(rows: pd.DataFrame, planted: pd.DataFrame, round_keys: list[str]) -> dict:
+    """Recorded and missing rounds, the mean number of players alive, and the rounds with nobody alive."""
+    measured = int(planted.taken.sum())
+    with_players = len(rows[round_keys].drop_duplicates())
+    return {"plants": len(planted), "measured": measured, "missing": len(planted) - measured,
+            "nobody": measured - with_players, "mean_alive": len(rows) / measured if measured else 0.0}
 
 
 def after_plant(positions: pd.DataFrame, plants: pd.DataFrame, rounds: pd.DataFrame,
@@ -715,35 +710,17 @@ def after_plant(positions: pd.DataFrame, plants: pd.DataFrame, rounds: pd.DataFr
     rows, site_rounds, round_keys = _plant_position_rows(positions, plants, rounds, map_name,
                                                          POSTPLANT_T, "attacker")
     output = {"sites": [], "map": [], "map_measured": 0, "map_missing": 0, "map_plants": 0}
-    if site_rounds.empty:
-        return output
-    eligible_sites = []
-    for site, planted in site_rounds.groupby("plant_zone", sort=True):
-        plant_ids = planted[round_keys].drop_duplicates()
-        total = len(plant_ids)
-        if total < EXEC_MIN_PLANTS:
-            continue
-        eligible_sites.append(str(site))
-        measured_rows = rows[rows.plant_zone.astype(str) == str(site)] if not rows.empty else rows
-        measured_ids = measured_rows[round_keys].drop_duplicates() if not measured_rows.empty else pd.DataFrame(columns=round_keys)
-        measured = len(measured_ids)
-        counts = (measured_rows[round_keys + ["callout"]].drop_duplicates()
-                  .groupby("callout", sort=True).size().to_dict()) if measured else {}
+    sizes = site_rounds.groupby("plant_zone").size()
+    eligible = sorted(sizes[sizes >= EXEC_MIN_PLANTS].index)
+    for site in eligible:
+        planted, own = site_rounds[site_rounds.plant_zone == site], rows[rows.plant_zone == site]
+        counts = own[round_keys + ["callout"]].drop_duplicates().groupby("callout").size()
         callouts = [{"name": str(name), "rounds": int(count)} for name, count in counts.items()]
         callouts.sort(key=lambda row: (-row["rounds"], row["name"].casefold()))
-        callouts = callouts[:PP_TOP]
-        alive = (measured_rows.groupby(round_keys).player_id.nunique() if measured and "player_id" in measured_rows
-                 else measured_rows.groupby(round_keys).size() if measured else pd.Series(dtype=float))
-        output["sites"].append({"zone": str(site), "plants": total, "measured": measured,
-                                "missing": total - measured,
-                                "mean_alive": float(alive.mean()) if measured else 0.0,
-                                "callouts": callouts})
-    included = site_rounds[site_rounds.plant_zone.astype(str).isin(eligible_sites)]
-    included_rows = rows[rows.plant_zone.astype(str).isin(eligible_sites)] if not rows.empty else rows
-    callouts, measured, missing, total = _position_map_summary(included_rows, included, round_keys)
-    output["map"], output["map_measured"], output["map_missing"], output["map_plants"] = (
-        callouts, measured, missing, total)
-    return output
+        output["sites"].append({"zone": str(site), **_alive_summary(own, planted, round_keys),
+                                "callouts": callouts[:PP_TOP]})
+    return _with_position_map(output, rows[rows.plant_zone.isin(eligible)],
+                              site_rounds[site_rounds.plant_zone.isin(eligible)], round_keys)
 
 
 def retake_setup(positions: pd.DataFrame, plants: pd.DataFrame, rounds: pd.DataFrame,
@@ -751,31 +728,21 @@ def retake_setup(positions: pd.DataFrame, plants: pd.DataFrame, rounds: pd.DataF
     """Aggregate defenders' positions at the plant into site-presence and off-site round counts."""
     rows, site_rounds, round_keys = _plant_position_rows(positions, plants, rounds, map_name, 0, "defender")
     output = {"sites": [], "map": [], "map_measured": 0, "map_missing": 0, "map_plants": 0}
-    if site_rounds.empty:
-        return output
     for site, planted in site_rounds.groupby("plant_zone", sort=True):
-        plant_ids = planted[round_keys].drop_duplicates()
-        total = len(plant_ids)
-        measured_rows = rows[rows.plant_zone.astype(str) == str(site)] if not rows.empty else rows
-        measured_ids = measured_rows[round_keys].drop_duplicates() if not measured_rows.empty else pd.DataFrame(columns=round_keys)
-        measured = len(measured_ids)
-        by_round_zone = (measured_rows[round_keys + ["zone"]].drop_duplicates()
-                         if measured else pd.DataFrame(columns=[*round_keys, "zone"]))
-        on_site = len(by_round_zone[by_round_zone.zone.astype(str) == str(site)][round_keys].drop_duplicates())
-        others = by_round_zone[by_round_zone.zone.astype(str) != str(site)]
-        other_counts = (others.groupby("zone")[round_keys].apply(lambda group: len(group.drop_duplicates())).to_dict()
-                        if not others.empty else {})
-        other_rows = [{"zone": str(name), "rounds": int(count)} for name, count in other_counts.items()]
-        other_rows.sort(key=lambda row: (-row["rounds"], row["zone"]))
-        alive = (measured_rows.groupby(round_keys).player_id.nunique() if measured and "player_id" in measured_rows
-                 else measured_rows.groupby(round_keys).size() if measured else pd.Series(dtype=float))
-        output["sites"].append({"zone": str(site), "plants": total, "measured": measured,
-                                "missing": total - measured,
-                                "mean_alive": float(alive.mean()) if measured else 0.0,
-                                "on_site": on_site, "others": other_rows})
-    callouts, measured, missing, total = _position_map_summary(rows, site_rounds, round_keys)
-    output["map"], output["map_measured"], output["map_missing"], output["map_plants"] = (
-        callouts, measured, missing, total)
+        own = rows[rows.plant_zone == site]
+        zones = own[round_keys + ["zone"]].drop_duplicates().groupby("zone").size().to_dict()
+        on_site = int(zones.pop(site, 0))
+        others = [{"zone": str(name), "rounds": int(count)} for name, count in zones.items()]
+        others.sort(key=lambda row: (row["zone"] == "other", -row["rounds"], row["zone"]))
+        output["sites"].append({"zone": str(site), **_alive_summary(own, planted, round_keys),
+                                "on_site": on_site, "others": others})
+    return _with_position_map(output, rows, site_rounds, round_keys)
+
+
+def _with_position_map(output: dict, rows: pd.DataFrame, site_rounds: pd.DataFrame, round_keys: list[str]) -> dict:
+    measured = int(site_rounds.taken.sum())
+    output.update(map=_position_map(rows, round_keys), map_measured=measured,
+                  map_missing=len(site_rounds) - measured, map_plants=len(site_rounds))
     return output
 
 

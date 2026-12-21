@@ -156,7 +156,7 @@ def problems(root: Path) -> list[str]:
             if side == "defender":
                 if retake_section is not None:
                     for row in re.findall(r'<div class="retake-row"[^>]*>.*?</div>', retake_section.group(1), re.S):
-                        if "Retake set-up:" not in row:
+                        if "Retake set-up" not in row:
                             out.append(f"{rel}: retake row is missing its position summary")
             for label, section in (("execute", execute_section), ("retake", retake_section),
                                    ("ultimate", ultimate_section)):

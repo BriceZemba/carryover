@@ -88,7 +88,7 @@ def test_missing_snapshot_rounds_stay_in_sample_denominator(monkeypatch):
     assert attack["sites"][0]["plants"] == 5
     assert attack["sites"][0]["measured"] == 0
     assert attack["sites"][0]["missing"] == 5
-    assert "5 of 5 plant rounds lack a +10 s snapshot" in scout._afterplant_text(attack["sites"][0])
+    assert scout._afterplant_text(attack["sites"][0]) == "10 s after a plant at C: no positions recorded (0 of 5 plants)."
 
     defense_rounds = pd.DataFrame([_round(n, "defense", "defender") for n in range(1, 4)])
     defense_plants = pd.DataFrame([_plant(n, "attack") for n in range(1, 4)])
@@ -96,7 +96,24 @@ def test_missing_snapshot_rounds_stay_in_sample_denominator(monkeypatch):
 
     assert defense["sites"][0]["measured"] == 0
     assert defense["sites"][0]["missing"] == 3
-    assert "3 of 3 lack a position snapshot" in scout._retake_setup_text(defense["sites"][0])
+    assert scout._retake_setup_text(defense["sites"][0]) == "Retake set-up: no positions recorded (0 of 3 plants)."
+
+
+def test_a_round_with_nobody_alive_counts_as_zero_not_missing(monkeypatch):
+    monkeypatch.setattr(utility.maps, "callout", _callout_for_x)
+    rounds = pd.DataFrame([_round(n, "defense", "defender") for n in range(1, 4)])
+    plants = pd.DataFrame([_plant(n, "attack") for n in range(1, 4)])
+    positions = pd.DataFrame([
+        _position(1, "a", "defense", "defender", 4, 0),
+        _position(1, "b", "defense", "defender", 5, 0),
+        _position(2, "z", "attack", "attacker", 100, 0),  # recorded, every defender already dead
+    ])
+
+    site = utility.retake_setup(positions, plants, rounds, "lotus")["sites"][0]
+
+    assert (site["measured"], site["missing"], site["nobody"]) == (2, 1, 1)
+    assert site["mean_alive"] == 1.0
+    assert "1.0 defenders alive on average at the plant; nobody alive in 1;" in scout._retake_setup_text(site)
 
 
 def test_position_lines_are_tagged_and_explain_missing_snapshots(monkeypatch):
@@ -118,10 +135,9 @@ def test_position_lines_are_tagged_and_explain_missing_snapshots(monkeypatch):
     attack_html = scout._site_hits_section(attack)
     attack_facts = scout.facts(attack)["lines"]
 
-    assert 'data-tag="A1">[A1] After planting at C (5)' in attack_html
-    assert "1.2 attackers alive on average across 4 of 5" in attack_html
-    assert "1 of 5 plant rounds lack a +10 s snapshot and are left out" in attack_html
-    assert any(line.startswith("[A1]") and "C Bend in 2 of 4" in line for line in attack_facts)
+    assert 'data-tag="A1">[A1] 10 s after a plant at C (4 of 5 rounds; the other 1 ended sooner): ' in attack_html
+    assert "1.2 attackers alive on average; at least one at C Bend in 2, C Lobby in 1 of 4." in attack_html
+    assert any(line.startswith("[A1]") and "C Bend in 2, C Lobby in 1 of 4" in line for line in attack_facts)
 
     setup = {"zone": "C", "plants": 3, "measured": 2, "missing": 1, "mean_alive": 2.5,
              "on_site": 1, "others": [{"zone": "B", "rounds": 2}, {"zone": "A", "rounds": 1}]}
@@ -137,10 +153,9 @@ def test_position_lines_are_tagged_and_explain_missing_snapshots(monkeypatch):
     defense_html = scout._retakes_section(defense)
     defense_facts = scout.facts(defense)["lines"]
 
-    assert "Retake set-up: 2.5 defenders alive at the plant across 2 of 3" in defense_html
-    assert "at least one already on C in 1 of 2" in defense_html
-    assert "others from B in 2 of 2 measured rounds, A in 1 of 2 measured rounds" in defense_html
-    assert any(line.startswith("[R1]") and "Retake set-up:" in line for line in defense_facts)
+    assert "Retake set-up (2 of 3 plants; 1 without positions): 2.5 defenders alive on average" in defense_html
+    assert "at least one already in the C area in 1 of 2; at least one in the B area in 2, in the A area in 1 of 2." in defense_html
+    assert any(line.startswith("[R1]") and "Retake set-up (2 of 3 plants" in line for line in defense_facts)
 
 
 def test_position_map_draws_one_count_sized_marker_per_callout(monkeypatch):
@@ -167,8 +182,15 @@ def test_position_map_draws_one_count_sized_marker_per_callout(monkeypatch):
     radii = [float(re.search(r'<circle[^>]* r="([\d.]+)"', group).group(1)) for _, _, group in groups]
     assert radii[0] > radii[1]
     assert section.count('class="ppm ') == 2
-    assert "C Mound: 4 of 5 measured rounds" in section and "B Main: 2 of 5 measured rounds" in section
+    assert "in 5 of 6 planted rounds: C Mound 4 (4 on C plants); B Main 2 (2 on B plants)." in section
     assert "data-player" not in section and "data-x" not in section and "data-y" not in section
+
+
+def test_overlapping_markers_are_moved_apart():
+    spots = [{"u": 50.0, "v": 50.0, "r": 5.0}, {"u": 50.0, "v": 53.0, "r": 4.0}, {"u": 80.0, "v": 80.0, "r": 3.0}]
+    scout._separate(spots)
+    assert abs(spots[1]["v"] - spots[0]["v"]) >= 9.5
+    assert (spots[2]["u"], spots[2]["v"]) == (80.0, 80.0)
 
 
 def test_position_map_uses_full_width_responsive_and_print_styles():

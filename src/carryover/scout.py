@@ -804,47 +804,40 @@ def _formation_section(r: Report) -> str:
 
 def _afterplant_text(data: dict) -> str:
     total, measured, missing = data["plants"], data["measured"], data["missing"]
+    when = f"{utility.POSTPLANT_T} s after a plant at {data['zone']}"
     if not measured:
-        return (f"After planting at {data['zone']} ({total}): no +{utility.POSTPLANT_T} s position snapshots; "
-                f"{missing} of {total} plant rounds lack a +{utility.POSTPLANT_T} s snapshot.")
-    callouts = "; ".join(f"at least one at {row['name']} in {row['rounds']} of {measured}"
-                          for row in data.get("callouts", [])) or "no callout repeats in the measured rounds"
-    missing_text = (f"; {missing} of {total} plant rounds lack a +{utility.POSTPLANT_T} s snapshot and are left out"
-                    if missing else "")
-    return (f"After planting at {data['zone']} ({total}): {utility.POSTPLANT_T} s later, "
-            f"{data['mean_alive']:.1f} attackers alive on average "
-            f"across {measured} of {total} plant rounds with snapshots; {callouts}{missing_text}.")
+        return f"{when}: no positions recorded (0 of {total} plants)."
+    over = f"; the other {missing} ended sooner" if missing else ""
+    callouts = ", ".join(f"{row['name']} in {row['rounds']}" for row in data.get("callouts", []))
+    nobody = f"; nobody alive in {data['nobody']}" if data.get("nobody") else ""
+    return (f"{when} ({measured} of {total} rounds{over}): {data['mean_alive']:.1f} attackers alive on average"
+            + nobody + (f"; at least one at {callouts} of {measured}." if callouts else "."))
 
 
 def _retake_setup_text(data: dict) -> str:
     total, measured, missing = data["plants"], data["measured"], data["missing"]
     if not measured:
-        return (f"Retake set-up: no dt=0 position snapshots; 0 of {total} plant rounds were measured, "
-                f"and {missing} of {total} lack a position snapshot.")
-    others = ", ".join(f"{row['zone']} in {row['rounds']} of {measured} measured rounds"
-                        for row in data.get("others", [])) or f"no off-site zone in {measured} measured rounds"
-    missing_text = f"; {missing} of {total} plant rounds lack a position snapshot" if missing else ""
-    return (f"Retake set-up: {data['mean_alive']:.1f} defenders alive at the plant across {measured} of {total} "
-            f"plant rounds with snapshots; at least one already on {data['zone']} in {data['on_site']} of {measured}; "
-            f"others from {others}{missing_text}.")
+        return f"Retake set-up: no positions recorded (0 of {total} plants)."
+    lost = f"; {missing} without positions" if missing else ""
+    nobody = f"; nobody alive in {data['nobody']}" if data.get("nobody") else ""
+    others = ", ".join(f"{'elsewhere' if row['zone'] == 'other' else 'in the ' + row['zone'] + ' area'} in {row['rounds']}"
+                       for row in data.get("others", []))
+    return (f"Retake set-up ({measured} of {total} plants{lost}): {data['mean_alive']:.1f} defenders alive on average "
+            f"at the plant{nobody}; at least one already in the {data['zone']} area in {data['on_site']} of {measured}"
+            + (f"; at least one {others} of {measured}." if others else "."))
 
 
 def _position_map_alt(data: dict, side: str) -> str:
-    callouts = data.get("callouts", [])
-    measured, total, missing = data.get("measured", 0), data.get("plants", 0), data.get("missing", 0)
+    callouts, measured, total = data.get("callouts", []), data.get("measured", 0), data.get("plants", 0)
+    who = (f"attacker {utility.POSTPLANT_T} s after their plant" if side == "attacker"
+           else "defender when the opponents planted")
+    head = f"Rounds with at least one living {who}, by callout, in {measured} of {total} planted rounds: "
     if not callouts:
-        body = "No callout reached the two-round map threshold."
-    else:
-        parts = []
-        for row in callouts:
-            zones = ", ".join(f"{site} {count} of {measured}" for site, count in row.get("by_site", {}).items())
-            parts.append(f"{row['name']}: {row['rounds']} of {measured} measured rounds"
-                         + (f" ({zones})" if zones else ""))
-        body = "; ".join(parts) + "."
-    missing_text = (f" {missing} of {total} plant rounds have no position snapshot and are left out."
-                    if missing else f" {measured} of {total} plant rounds have a position snapshot.")
-    title = "post-plant" if side == "attacker" else "retake"
-    return f"{title.title()} positions by callout: {body}{missing_text}"
+        return head + f"no callout was held in {utility.PP_MAP_MIN_ROUNDS} or more."
+    return head + "; ".join(
+        f"{row['name']} {row['rounds']} (" + ", ".join(f"{n} on {'other' if site == 'other' else site} plants"
+                                                         for site, n in row["by_site"].items()) + ")"
+        for row in callouts) + "."
 
 
 def _site_hits_section(r: Report) -> str:
@@ -864,9 +857,6 @@ def _site_hits_section(r: Report) -> str:
         post_line = ""
         after_line = ""
         if post is not None:
-            league = post["league"]
-            league_text = (f"league {league['share']:.0%} ({league['won']} of {league['total']})"
-                           if league["total"] else "no league comparison (0 of 0 rounds)")
             high_n, low_n = post["alive_high"]["rounds"], post["alive_low"]["rounds"]
             alive_text = (f"with {post['alive_threshold']}+ alive: {post['alive_high']['won']} of {high_n}; "
                           f"with {post['alive_threshold'] - 1} or fewer: {post['alive_low']['won']} of {low_n}")
@@ -994,6 +984,25 @@ def _retakes_section(r: Report) -> str:
     return "".join(pieces) + "</section>"
 
 
+def _separate(spots: list[dict]) -> None:
+    """Move overlapping markers apart, in place, so that no count hides another."""
+    for _ in range(40):
+        moved = False
+        for i, a in enumerate(spots):
+            for b in spots[i + 1:]:
+                du, dv = b["u"] - a["u"], b["v"] - a["v"]
+                gap, need = math.hypot(du, dv), a["r"] + b["r"] + 0.6
+                if gap >= need - 0.01:
+                    continue
+                du, dv = (du / gap, dv / gap) if gap else (1.0, 0.0)
+                push = (need - gap) / 2
+                a["u"], a["v"] = a["u"] - du * push, a["v"] - dv * push
+                b["u"], b["v"] = b["u"] + du * push, b["v"] + dv * push
+                moved = True
+        if not moved:
+            return
+
+
 def _pp_map(r: Report, href: str, box, kind: str) -> str:
     attacking = kind in ("attack", "attacker")
     if attacking and r.kicker.startswith("New roster"):
@@ -1002,43 +1011,54 @@ def _pp_map(r: Report, href: str, box, kind: str) -> str:
     callouts = data.get("callouts", [])
     x0, y0, w, h = box
     coords = {str(c["name"]): c for c in maps.callouts(r.map_name)}
-    markers = []
-    label_positions = []
     site_order = {"A": 0, "B": 1, "C": 2, "Mid": 3, "other": 4}
+    spots = []
     for row in callouts:
-        callout = str(row["name"])
-        point = coords.get(callout)
+        point = coords.get(str(row["name"]))
         if point is None:
             continue
         u, v = (float(value) for value in _uv(r.map_name, point["x"], point["y"]))
-        label_positions.append((u, v))
         by_site = row.get("by_site", {})
         site = min(by_site, key=lambda value: (-by_site[value], site_order.get(value, 9), value)) if by_site else "other"
-        radius = min(3 + math.sqrt(max(row["rounds"], 0)) * 0.7, 9.0)
+        spots.append({"name": str(row["name"]), "rounds": int(row["rounds"]), "site": site, "u": u, "v": v,
+                      "r": min(3 + math.sqrt(max(row["rounds"], 0)) * 0.7, 9.0),
+                      "is_site": point.get("region") == "Site"})
+    _separate(spots)
+    labels = _callout_labels(r.map_name, box, [(spot["u"], spot["v"]) for spot in spots])
+    markers = []
+    for spot in spots:
+        # A marker whose name found no free place among the callout labels carries it: sites below, others above.
+        label = html.escape(spot["name"].upper())
+        y = spot["v"] + spot["r"] + 3 if spot["is_site"] else spot["v"] - spot["r"] - 1
+        name = "" if f">{label}</text>" in labels else f'<text class="co" x="{spot["u"]:.1f}" y="{y:.1f}">{label}</text>'
         markers.append(
-            f'<g class="ppm site-{html.escape(site.casefold())}" data-callout="{html.escape(callout)}" '
-            f'data-rounds="{int(row["rounds"])}"><circle cx="{u:.1f}" cy="{v:.1f}" r="{radius:.1f}"/>'
-            f'<text class="ppnum" x="{u:.1f}" y="{v + 1:.1f}">{int(row["rounds"])}</text></g>')
-    word = "after the plant" if attacking else "at the plant"
+            f'<g class="ppm site-{html.escape(spot["site"].casefold())}" data-callout="{html.escape(spot["name"])}" '
+            f'data-rounds="{spot["rounds"]}"><circle cx="{spot["u"]:.1f}" cy="{spot["v"]:.1f}" r="{spot["r"]:.1f}"/>'
+            f'<text class="ppnum" x="{spot["u"]:.1f}" y="{spot["v"] + 1:.1f}">{spot["rounds"]}</text>{name}</g>')
+    word = f"{utility.POSTPLANT_T} s after the plant" if attacking else "at the plant"
+    who = "attacker" if attacking else "defender"
+    # At the plant the event itself carries every position; 10 s later the last one seen is used.
+    age = ", from the last position seen before that moment, which can be several seconds old" if attacking else ""
     title = (f"{r.map_name.title()}, where they sit after the plant" if attacking else
              f"{r.map_name.title()}, where the retake starts")
     legend = "".join(f'<span><i class="ppdot site-{site.casefold()}"></i>{site} plant</span>'
-                      for site in ("A", "B", "C"))
+                      for site in ("A", "B", "C") if any(row.get("by_site", {}).get(site) for row in callouts))
     if any(row.get("by_site", {}).get("other", 0) for row in callouts):
         legend += '<span><i class="ppdot site-other"></i>Other plant site</span>'
     alternative = _position_map_alt(data, r.side)
     return (f'<section class="plant-position-map"><h2>{html.escape(title)}</h2>'
-            f'<p class="plain">Each marker shows rounds with at least one living player at that named callout '
-            f'{html.escape(word)}. Size is the number of rounds; colour shows the plant site.</p>'
+            f'<p class="plain">The number on a marker is the rounds with at least one living {who} at that callout '
+            f'{html.escape(word)}{age}. The colour is the site planted '
+            f'most often in those rounds.</p>'
             f'<div class="grid solo ppgrid"><div class="screen"><div class="cap"><b>{html.escape(title)}</b>'
             '<span class="capr"><button class="fs noprint" type="button" hidden '
             'aria-label="Show the map full screen">Full screen</button></span></div>'
             f'<div class="mapwrap"><svg viewBox="{x0} {y0} {w} {h}" role="img" aria-label="{html.escape(title)}">'
             f'<image href="{html.escape(href)}" x="{x0}" y="{y0}" width="{w}" height="{h}"/>'
-            f'<g>{_site_letters(r.map_name)}</g><g>{_callout_labels(r.map_name, box, label_positions)}</g>'
+            f'<g>{_site_letters(r.map_name)}</g><g>{labels}</g>'
             f'<g>{"".join(markers)}</g></svg></div></div></div>'
             f'<div class="pplegend" aria-label="Plant site colours">{legend}</div>'
-            f'<p class="ppalt">{html.escape(alternative)}</p></section>')
+            f'<details class="ppalt"><summary>Counts behind the map</summary>{html.escape(alternative)}</details></section>')
 
 
 def _ultimate_time(seconds: float) -> str:
@@ -2440,13 +2460,8 @@ def _team_anti_strat_sections(map_name: str, side: str, pr: pd.DataFrame, league
     ultimate_data = utility.ultimates(own_casts, pr, plants, map_name, utility.player_names(), side,
                                       recorded_agents)
     if post_data is not None:
+        # Both teams' positions: they tell a round with nobody alive from a round that was not recorded.
         position_data = utility.plant_positions(map_name)
-        player_keys = [key for key in ("series_id", "game_id", "round", "player_id")
-                       if key in position_data and key in pr]
-        if player_keys:
-            position_data = position_data.merge(pr[player_keys].drop_duplicates(), on=player_keys, how="inner")
-        else:
-            position_data = position_data.iloc[0:0].copy()
         if side == "attacker" and not roster:
             measured = utility.after_plant(position_data, own_plants, own_rounds, map_name)
             by_site = {row["zone"]: row for row in measured["sites"]}
