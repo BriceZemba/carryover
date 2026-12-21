@@ -133,6 +133,12 @@ def test_lineup_section_is_aggregate_and_has_vod_facts_and_printable_map(monkeyp
         kicker="Opponent scouting", title="Team X", subtitle="Ascent report", map_name="synthetic",
         items=[], agents=[], kpis=[("33 of 71", "Defense rounds won", "46%; league defense here 48%")],
         lead="", lead_note="", lineups=[lineup],
+        formation={"total": 71, "top": [{"formation": "A1 B2 C2", "rounds": 10, "share": 10 / 71, "won": 5}],
+                   "stacked": {"rounds": 20, "won": 10, "total": 71},
+                   "rotations": {"rounds": 18, "total": 71, "moves": [{"from": "A", "to": "B", "count": 5}]}},
+        ultimates={"rows": [{"player": "Player One", "agent": "jett", "ability": "blade storm",
+                              "rounds": 5, "of_rounds": 71, "share": 5 / 71, "t_med": 40,
+                              "zones": {"A": 3, "B": 2}, "after_plant": 1}], "missing": []},
     )
     monkeypatch.setattr(maps, "floor_png", lambda *args, **kwargs: (b"", (0, 0, 100, 100)))
     monkeypatch.setattr(maps, "callouts", lambda map_name: [])
@@ -164,6 +170,12 @@ def test_site_guard_accepts_aggregate_lineup_and_refuses_extra_centres_and_coord
         kicker="Opponent scouting", title="Team X", subtitle="Ascent report", map_name="synthetic",
         items=[], agents=[], kpis=[("33 of 71", "Defense rounds won", "46%; league defense here 48%")],
         lead="", lead_note="", lineups=[lineup],
+        formation={"total": 71, "top": [{"formation": "A1 B2 C2", "rounds": 10, "share": 10 / 71, "won": 5}],
+                   "stacked": {"rounds": 20, "won": 10, "total": 71},
+                   "rotations": {"rounds": 18, "total": 71, "moves": [{"from": "A", "to": "B", "count": 5}]}},
+        ultimates={"rows": [{"player": "Player One", "agent": "jett", "ability": "blade storm",
+                              "rounds": 5, "of_rounds": 71, "share": 5 / 71, "t_med": 40,
+                              "zones": {"A": 3, "B": 2}, "after_plant": 1}], "missing": []},
     )
     monkeypatch.setattr(maps, "floor_png", lambda *args, **kwargs: (b"", (0, 0, 100, 100)))
     monkeypatch.setattr(maps, "callouts", lambda map_name: [])

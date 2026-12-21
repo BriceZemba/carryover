@@ -24,9 +24,10 @@ test("dash, bullet and star lines are rendered as list items", () => {
 });
 
 test("ordinary lines are paragraphs and citation tags become buttons", () => {
-  const html = docHtml("A paragraph [3].\nAnother [A1] and [Op].", "en");
+  const html = docHtml("A paragraph [3].\nAnother [A1], [G1] and [Op].", "en");
   assert.match(html, /<p>A paragraph <button[^>]+data-tag="3">3<\/button>\.<\/p>/);
   assert.match(html, /data-tag="A1">A1<\/button>/);
+  assert.match(html, /data-tag="G1">G1<\/button>/);
   assert.match(html, /data-tag="Op">Op<\/button>/);
   assert.equal((html.match(/<p>/g) || []).length, 2);
 });

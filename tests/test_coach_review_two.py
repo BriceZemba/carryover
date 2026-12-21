@@ -224,9 +224,14 @@ def test_site_guard_checks_reasons_facts_tags_and_counter_wording(tmp_path):
     html_path = report / "lotus.html"
     html_path.write_text(
         '<main data-kind="team" data-side="defender"><div class="figs">Defense rounds won</div>'
-        '<section class="formations"><h2>Where the five stand at 0:10</h2>'
+        '<section class="gameplan" id="gameplan"><h2>Game plan</h2><ol>'
+        '<li data-tag="G1">[G1] Formation. <a href="#formations">see Formations</a></li>'
+        '<li data-tag="G2">[G2] Retake. <a href="#retakes">see Retakes by site</a></li>'
+        '<li data-tag="G3">[G3] Set-up. <a href="#setups">see Set-ups by agent</a></li>'
+        '</ol></section><section id="setups"><p class="plain setup-note">Note.</p></section>'
+        '<section class="formations"><h2 id="formations">Where the five stand at 0:10</h2>'
         '<p data-tag="F6">between 0:10 and 0:30</p></section>'
-        '<section class="retakes"><p data-tag="R0">No plant: won 1 of 1</p></section>'
+        '<section class="retakes"><h2 id="retakes">Retakes by site</h2><p data-tag="R0">No plant: won 1 of 1</p></section>'
         '<section class="plant-position-map"><p class="ppalt">No repeated callouts.</p></section>'
         '<section class="ultimates"></section><section class="firstduels"></section>'
         '<section class="pistols"></section><div class="row fam0 layer-own" data-tag="1" data-n="1">'
@@ -236,6 +241,7 @@ def test_site_guard_checks_reasons_facts_tags_and_counter_wording(tmp_path):
         '<h2 data-tag="Op">Operator</h2></main>', encoding="utf-8")
     facts_path = report / "lotus.json"
     facts_path.write_text(json.dumps({"title": "Lotus", "lines": [
+        "[G1] Formation", "[G2] Retake", "[G3] Setup",
         "[1] setup", "[L1] lineup", "[H1] plant", "[D1] duel", "[P1] pistol", "[P2] follow-up",
         "[O1] angle", "[Op] holder", "[F6] rotation",
     ]}), encoding="utf-8")

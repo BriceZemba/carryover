@@ -37,7 +37,7 @@ function showRowFor(tag, matched = true) {
 }
 
 test("showRow resolves every report fact label through data-tag", () => {
-  for (const tag of ["1", "L1", "H1", "D1", "P1", "P2", "F1", "F5", "F6", "O1", "Op"]) {
+  for (const tag of ["1", "G1", "L1", "H1", "D1", "P1", "P2", "F1", "F5", "F6", "O1", "Op"]) {
     const result = showRowFor(tag);
     assert.equal(result.scrolls, 1, `${tag} scrolls to its tagged row`);
     assert.deepEqual(result.flashed, ["flash"]);

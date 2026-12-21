@@ -266,7 +266,7 @@ def test_render_contains_brief_evidence_operator_angle_and_own_counter(monkeypat
     assert "A Sewer → A Lobby" in page
     assert page.count('class="opline"') == 1
 
-    listing = page.split('<section class="list">', 1)[1].split("</section>", 1)[0]
+    listing = page.split('<section class="list" id="setups">', 1)[1].split("</section>", 1)[0]
     own_row = listing.split('data-layer="own"', 1)[1].split('data-layer="league"', 1)[0]
     league_row = listing.split('data-layer="league"', 1)[1]
     assert "Counter idea:" in own_row

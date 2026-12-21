@@ -198,7 +198,8 @@ def test_anti_strat_facts_have_citation_tags_and_rendered_sections(monkeypatch, 
     assert scout._ability_text("from-the-shadows") == "From the Shadows"
     report = scout.Report(
         kicker="Opponent scouting", title="Team X", subtitle="Lotus attack", map_name="lotus",
-        items=[], agents=[], kpis=[("3 of 5", "Attack rounds won", "60%")], lead="", lead_note="",
+        items=[], agents=[], kpis=[("3 of 5", "Attack rounds won", "60%")],
+        lead="Team X planted C in 5 of 5 attack rounds.", lead_note="",
         side="attacker", executes={"sites": [{"zone": "C", "plants": 5, "pairs": [],
                                                 "opening_call": {"agent": "fade", "ability": "prowler", "count": 3}}],
                                     "too_few": []},

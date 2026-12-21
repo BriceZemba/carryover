@@ -378,6 +378,14 @@ def test_site_guard_accepts_rendered_attack_tactics_with_sample_sizes(tmp_path, 
         "sites": [{"zone": "A", "plants": 2, "share": 0.4, "t_med": 75, "won": 1}],
         "without": {"rounds": 1, "won": 0, "share": 0.2},
     }
+    report.lead = "Team X planted A in 2 of 5 attack rounds."
+    report.duels = {"players": [{"name": "Player One", "duels": 5, "won_duels": 3, "t_med": 20,
+                                 "kill_calls": ["A Main"], "death_calls": ["A Site"],
+                                 "kill_round_wins": 2, "kill_rounds": 3, "death_round_wins": 1,
+                                 "death_rounds": 2, "kill_bands": {}, "death_bands": {}}],
+                    "left_out": 0, "league": {}}
+    report.pistol = {"rounds": 1, "won": 1, "plants": {"A": 1}, "formations": {}, "most_sites": {},
+                     "after_won": {"rounds": 1, "buys": {}}, "after_lost": {"rounds": 0, "buys": {}}}
     monkeypatch.setattr(scout.maps, "floor_png", lambda *args: (b"", (0, 0, 100, 100)))
     monkeypatch.setattr(scout.maps, "callouts", lambda map_name: [])
     monkeypatch.setattr(scout, "_floor_distance", lambda map_name: np.zeros((scout.maps.GRID, scout.maps.GRID)))

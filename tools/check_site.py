@@ -69,6 +69,43 @@ def problems(root: Path) -> list[str]:
             out.append(f"{rel}: report kind and side are missing")
         else:
             kind, side = report_kind.groups()
+            game_plan = re.search(r'<section class="gameplan" id="gameplan">(.*?)</section>', text, re.S)
+            if game_plan is None:
+                out.append(f"{rel}: Game plan block is missing")
+            else:
+                plan_rows = re.findall(r'<li data-tag="(G\d+)">(.*?)</li>', game_plan.group(1), re.S)
+                tags = [tag for tag, _ in plan_rows]
+                if not 3 <= len(plan_rows) <= 6:
+                    out.append(f"{rel}: Game plan must have 3 to 6 lines (found {len(plan_rows)})")
+                if tags != [f"G{i}" for i in range(1, len(tags) + 1)]:
+                    out.append(f"{rel}: Game plan tags are not numbered consecutively from G1")
+                for tag, row in plan_rows:
+                    links = re.findall(r'<a href="#([^"]+)">see [^<]+</a>', row)
+                    if len(links) != 1 or f'id="{links[0]}"' not in text:
+                        out.append(f"{rel}: Game plan [{tag}] has no working section anchor")
+                    visible = html.unescape(re.sub(r"<[^>]+>", " ", row))
+                    if "%" in visible and not re.search(r"\d+ of \d+|\d+/\d+", visible):
+                        out.append(f"{rel}: Game plan [{tag}] percentage lacks counts")
+            finding = re.search(r'<div class="finding">(.*?)</div>', text, re.S)
+            if finding is not None and re.search(r'<p class="note">', finding.group(1)):
+                out.append(f"{rel}: headline note is still in the finding block")
+            setup_note = re.search(r'<p class="plain setup-note">(.*?)</p>', text, re.S)
+            if finding is not None:
+                lead = re.search(r'<p class="lead">(.*?)</p>', finding.group(1), re.S)
+                facts_path = p.with_suffix(".json")
+                if facts_path.exists():
+                    try:
+                        facts_data = json.loads(facts_path.read_text(encoding="utf-8"))
+                        fact = next((line for line in facts_data.get("lines", []) if line.startswith("Headline: ")), "")
+                        note_text = fact[len("Headline: "):]
+                        if lead is not None:
+                            lead_text = html.unescape(re.sub(r"<[^>]+>", " ", lead.group(1))).strip()
+                            if note_text.startswith(lead_text):
+                                note_text = note_text[len(lead_text):].strip()
+                        if note_text and (setup_note is None or html.unescape(setup_note.group(1)) != note_text):
+                            out.append(f"{rel}: headline note is not word-for-word in the set-up intro")
+                    except (OSError, ValueError, TypeError):
+                        pass
             formation_section = re.search(r'<section class="formations">(.*?)</section>', text, re.S)
             if formation_section is None and side == "defender":
                 out.append(f"{rel}: formation section is missing")
