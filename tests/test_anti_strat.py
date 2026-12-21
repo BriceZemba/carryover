@@ -222,12 +222,15 @@ def test_anti_strat_facts_have_citation_tags_and_rendered_sections(monkeypatch, 
     monkeypatch.setattr(scout.maps, "callouts", lambda *args: [])
     monkeypatch.setattr(scout, "_floor_distance", lambda *args: np.zeros((scout.maps.GRID, scout.maps.GRID)))
     monkeypatch.setattr(scout, "_uv", lambda map_name, x, y: (x, y))
+    report.pistol = {"rounds": 2, "won": 1, "plants": {"C": 1, "no plant": 1}, "formations": {}, "most_sites": {},
+                     "after_won": {"rounds": 0, "buys": {}}, "after_lost": {"rounds": 0, "buys": {}}}
     page = scout.render(report)
     facts = scout.facts(report)
 
     assert 'class="executes"' in page and 'data-tag="E1"' in page
     assert 'data-tag="H1"' in page and "Won after the plant with 4+ alive: 2 of 3; with 3 or fewer: 1 of 2" in page
-    assert page.count("won 3 of 5") == 1  # the site row states its win count once
+    rows = page.split('<section class="sitehits">', 1)[1].split("</section>", 1)[0]
+    assert rows.count("won 3 of 5") == 1  # the site row states its win count once
     assert 'class="ultimates"' in page and 'data-tag="U1"' in page
     execute_fact = next(line for line in facts["lines"] if line.startswith("[E1]"))
     assert "first in 3 of 5 C plants" in execute_fact

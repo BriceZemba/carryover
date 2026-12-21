@@ -1548,11 +1548,11 @@ h1 { font:600 clamp(32px,4.4vw,48px)/1.05 var(--head); letter-spacing:-.02em; ma
 .finding .note { color:var(--ink-2); margin:8px 0 0; }
 .gameplan { max-width:900px; margin:16px 0 24px; padding:10px 0 12px; border-top:2px solid var(--ink); border-bottom:1px solid var(--line); }
 .gameplan h2 { font-size:clamp(20px,2vw,24px); margin:0 0 6px; }
-.gameplan ol { display:grid; gap:5px; margin:0; padding-left:28px; }
-.gameplan li { padding-left:3px; color:var(--ink-2); overflow-wrap:anywhere; }
-.gameplan li::marker { color:var(--ink); font-weight:700; font-variant-numeric:tabular-nums; }
-.gameplan a { margin-left:5px; color:var(--ink-3); font-size:.9em; white-space:nowrap; }
-.setup-note { margin:5px 18px 10px; max-width:75ch; }
+.gameplan ol { display:grid; gap:5px; margin:0; padding:0; list-style:none; }
+.gameplan li { padding-left:40px; text-indent:-40px; color:var(--ink-2); overflow-wrap:anywhere; }
+.gameplan li b { display:inline-block; min-width:40px; text-indent:0; color:var(--ink); font-variant-numeric:tabular-nums; }
+.gameplan a { color:var(--ink-3); font-size:.9em; white-space:nowrap; }
+.list .setup-note { margin:5px 18px 10px; max-width:75ch; font-size:14px; }
 .filters { display:flex; flex-wrap:wrap; align-items:center; gap:10px 12px; padding:12px 14px; background:var(--steel);
   border-radius:8px 8px 0 0; }
 .fsel { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--ink-2); }
@@ -1754,11 +1754,14 @@ h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; m
   .figs b { font-size:19px; } .figs span { margin-top:2px; } .figs small { font-size:10px; }
   .finding { margin:8px 0 10px; padding:6px 0 6px 10px; border-left:3px solid var(--alarm); max-width:none; }
   .finding .lead { font-size:13.5px; }
-  .gameplan { margin:5px 0 7px; padding:4px 0 5px; break-inside:avoid; }
-  .gameplan h2 { font-size:13px; margin:0 0 2px; }
-  .gameplan ol { gap:1px; padding-left:20px; }
-  .gameplan li { font-size:9.5px; line-height:1.25; }
-  .gameplan a { font-size:9px; }
+  .gameplan { max-width:none; margin:12px 0 7px; padding:8px 0; break-inside:avoid; }
+  .gameplan h2 { font-size:17px; margin:0 0 6px; }
+  .gameplan ol { gap:7px; }
+  .gameplan li { font-size:13px; line-height:1.4; padding-left:34px; text-indent:-34px; }
+  .gameplan li b { min-width:34px; }
+  .gameplan a { font-size:10.5px; }
+  .gameplan ~ .grid:has(> #setups) { break-before:page; }  /* page 1 is the plan; the map would not fit under it */
+  .list .setup-note { margin:4px 12px 6px; font-size:10.5px; } .buy-note { font-size:10.5px; }
   h2 { font-size:15px; margin:14px 0 6px; break-after:avoid; }
   .grid { grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); border:1px solid var(--line); border-radius:6px; }
   .grid.solo { border:1px solid var(--line); }
@@ -1781,7 +1784,7 @@ h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; m
   .lineup-row { grid-template-columns:26px minmax(0,1.2fr) 76px minmax(0,1fr); gap:8px; padding:5px 12px; }
   .lineup-row .vod { grid-column:2 / -1; }
   .num { width:18px; height:18px; font-size:10px; } .tag { font-size:9.5px; padding:2px 5px; }
-  .sub, .frac, .when { font-size:10px; } .counter { font-size:10px; }
+  .sub, .frac, .when, .counter, .row .reason, .row .outcome { font-size:10px; }
   .oprow { padding:5px 12px; } .oprow.spot-row { grid-template-columns:26px minmax(0,1.2fr) minmax(0,1.6fr); }
   .grid > .screen + .list { contain:none; overflow:visible; } .grid > .screen + .list::after { display:none; }
   .row, .lineup-row, .oprow, .agent, .figs, .finding, .gameplan, .key { break-inside:avoid; }
@@ -2015,7 +2018,10 @@ def facts(r: Report) -> dict:
         lines.append(f"Buy rules: pistol on rounds {utility.PISTOL_ROUNDS[0]} and {utility.PISTOL_ROUNDS[1]}; otherwise eco below "
                      f"{utility.BUY_ECO} mean loadout, force below {utility.BUY_FULL}, full at or above {utility.BUY_FULL}. "
                      "Loadout is averaged across the team at freeze-end.")
-    lines.extend(f"[{line['tag']}] {line['text']}" for line in game_plan(r))
+    plan = game_plan(r)
+    if plan:
+        lines.append("Game plan, the points to prepare first" + (" (what opponents can see of us)" if r.self_scout else "") + ":")
+        lines.extend(f"[{line['tag']}] {line['text']}" for line in plan)
     by_agent = {a["agent"]: a for a in r.agents}
     for agent in dict.fromkeys(it.spot.agent for it in r.items):
         a = by_agent.get(agent, {})
@@ -2244,12 +2250,13 @@ def render(r: Report, floor_href: str | None = None, embedded: bool = False, met
     figs = "".join(f'<div><b{" class=own" if l == own_label and v != "0" else ""}>{html.escape(v)}</b><span>{html.escape(l)}</span>'
                    f'<small>{html.escape(n)}</small></div>' for v, l, n in r.kpis)
     plan = game_plan(r)
-    plan_title = "Game plan, from their history" if kind == "roster" else "Game plan"
+    plan_title = {"roster": "Game plan, from their history", "self": "Game plan: what opponents can see"}.get(kind, "Game plan")
     plan_rows = "".join(
-        f'<li data-tag="{line["tag"]}">[{line["tag"]}] {html.escape(line["text"])} '
+        f'<li data-tag="{line["tag"]}"><b>[{line["tag"]}]</b>{html.escape(line["text"])} '
         f'<a href="#{line["anchor"]}">see {html.escape(line["title"])}</a></li>'
         for line in plan)
-    plan_html = f'<section class="gameplan" id="gameplan"><h2>{plan_title}</h2><ol>{plan_rows}</ol></section>'
+    plan_html = (f'<section class="gameplan" id="gameplan"><h2>{plan_title}</h2><ol>{plan_rows}</ol></section>'
+                 if plan else "")
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(r.title)} · {r.map_name.title()} · Carryover</title>{THEME_HEAD}{FONTS}<style>{CSS}</style></head>
@@ -2663,11 +2670,12 @@ def _lead(subject: str, map_name: str, items: list[Item], side: str = "defender"
         own_location = _spot_place_text(_display_spot(o), o.layer, o.league_rate)
         own_at = own_location if o.spot.ability in utility.THROWN_PLACED else f"at {own_location}"
         thin = f" ({o.spot.series} series, thin evidence)" if o.spot.series < THIN_SERIES else ""
-        note = (f"That one is a league standard. Their strongest own set-up: {o.spot.label} "
+        note = (f"{s.agent.title()}'s {s.label} is a league standard. Their strongest own set-up: {o.spot.label} "
                 f"({o.spot.agent.title()}) {own_at}, {o.spot.rounds} of {o.spot.of_rounds} rounds{rate_note}{thin}. {count}")
     else:
-        note = ("It is a league standard, and so is everything else they set: prepare the usual answers."
-                if len(mine) > 1 else "It is a league standard: prepare the usual answer.")
+        note = f"{s.agent.title()}'s {s.label} is a league standard" + (
+            ", and so is everything else they set: prepare the usual answers." if len(mine) > 1 else
+            ": prepare the usual answer.")
     outcome = _overall_outcome(s.outcome)
     if outcome is not None and outcome[1] >= utility.OUTCOME_MIN and outcome[3] >= utility.OUTCOME_MIN:
         # Right after the headline set-up, so it cannot be read as the outcome of another one.
@@ -2712,185 +2720,152 @@ def _plan_own(items: list[Item], side: str) -> Item | None:
     return headline if headline.layer == "own" else max(own, key=_rank_item)
 
 
+def _plan_retake(sites: list[dict]) -> dict | None:
+    """The site furthest from the league, among sites with enough plants to compare; else the most planted one."""
+    measured = [site for site in sites if site.get("plants") and site.get("league", {}).get("total")]
+    if not measured:
+        return None
+    enough = [site for site in measured if site["plants"] >= utility.OUTCOME_MIN]
+    if not enough:
+        return max(measured, key=lambda site: site["plants"])
+    return max(enough, key=lambda site: abs(site["won"] / site["plants"] - site["league"]["share"]))
+
+
 def game_plan(r: Report) -> list[dict[str, str]]:
-    """Return the report's short, section-linked findings from the same displayed aggregates."""
+    """The points to prepare first, by a fixed rule per side. Every figure is one the linked section shows."""
     plan: list[dict[str, str]] = []
     roster = r.kicker.startswith("New roster")
     side_word = utility.SIDES[r.side]
+    who, their = ("We", "our") if r.self_scout else ("They", "their")
 
     def add(text: str, anchor: str, title: str) -> None:
-        if text:
-            plan.append({"tag": f"G{len(plan) + 1}", "text": text, "anchor": anchor, "title": title})
+        plan.append({"tag": f"G{len(plan) + 1}", "text": text, "anchor": anchor, "title": title})
 
-    def add_operator() -> None:
+    def site_results(sites: list[dict]) -> None:
+        ordered = sorted(sites, key=lambda site: -site["plants"])
+        parts = [f"{site['won']} of {site['plants']} " + ("elsewhere" if site["zone"] == "other" else f"at {site['zone']}")
+                 for site in ordered]
+        parts[0] = parts[0].replace(" at ", " rounds with a plant at ", 1).replace(" elsewhere", " rounds with a plant elsewhere", 1)
+        without = r.site_hits.get("without") or {}
+        rest = f"; {without['won']} of {without['rounds']} without a plant" if without.get("rounds") else ""
+        add(f"{who} won {', '.join(parts)}{rest}.", "sitehits", "Where they hit")
+
+    def execute(site: dict) -> None:
+        opening = site.get("opening_call")
+        zone, plants = site["zone"], site["plants"]
+        texts = []
+        if opening:
+            ability = f"{opening['agent'].title()}'s {_ability_text(opening['ability'])}"
+            count = f"it came first in {opening['count']} of {plants} {zone} plants."
+            texts.append(f"{ability} gives away our {zone} hit: {count}" if r.self_scout else
+                         f"Call the {zone} hit on {ability}: {count}")
+        pairs = sorted(site.get("pairs", []),
+                       key=lambda pair: (-pair["count"], -pair["median_before"], pair["agent"], pair["ability"]))[:2]
+        if pairs:
+            named = [f"{pair['agent'].title()} {_ability_text(pair['ability'])} from {pair['callout']} in {pair['count']} of "
+                     f"{plants}, {utility.clock(pair['median_before'])} before the plant"
+                     + (f" (league {pair['league']['share']:.0%})" if pair["league"]["total"] else "") for pair in pairs]
+            texts.append("; ".join(named) + ".")
+        if texts:
+            add(" ".join(texts), "executes", "How they hit each site")
+
+    def own_setup() -> None:
+        if all(item.layer == "league" for item in r.items):
+            return
+        item = _plan_own(r.items, r.side)
+        if item is None:
+            add(f"Everything {who.lower()} set is a league standard.", "setups", "Set-ups by agent")
+            return
+        spot = item.spot
+        place = _spot_place_text(_display_spot(item), item.layer, item.league_rate)
+        thrown = spot.ability in utility.THROWN_PLACED
+        rate = (f"; league here {item.league_rate:.0%}"
+                if item.league_rate is not None and not (thrown and spot.aim is None) else "")
+        thin = f"; {spot.series} series, thin evidence" if spot.series < THIN_SERIES else ""
+        add(f"{their.title()} own set-up: {spot.agent.title()}'s {spot.label} {place if thrown else 'at ' + place}; "
+            f"{spot.rounds} of {spot.of_rounds} {side_word} rounds with {spot.agent.title()} ({spot.share:.0%}{rate}{thin}).",
+            "setups", "Set-ups by agent")
+
+    def first_duels() -> None:
+        players = (r.duels or {}).get("players", [])
+        if players:
+            player = max(players, key=lambda value: value["duels"])
+            calls = f"; first kills most often at {', '.join(player['kill_calls'])}" if player["kill_calls"] else ""
+            add(f"Most first duels: {player['name']}, won {player['won_duels']} of {player['duels']}, "
+                f"median {utility.clock(player['t_med'])}{calls}.", "firstduels", "First duels")
+
+    def pistol() -> None:
+        data = r.pistol or {}
+        if data.get("rounds"):
+            zones = {zone: count for zone, count in data.get("plants", {}).items() if zone != "no plant"}
+            top = max(zones, key=lambda zone: zones[zone]) if zones else None
+            where = (f"; planted most often at {top} ({zones[top]} of {data['rounds']})" if top and top != "other" else "")
+            add(f"{who} won {data['won']} of {data['rounds']} pistol rounds on this side{where}.",
+                "pistols", "Pistol and the two rounds after")
+
+    def operator() -> None:
         op = r.op
         if op is None or not op.holders or not op.team_shares:
             return
         holder = op.holders[0]
-        share = holder["op_rounds"] / holder["rounds"] if holder["rounds"] else 0
-        if share <= float(np.median(op.team_shares)):
+        median = float(np.median(op.team_shares))
+        if holder["op_rounds"] < utility.OUTCOME_MIN or holder["op_rounds"] / holder["rounds"] <= median:
             return
-        text = op_lead(op, r.side)
-        if r.self_scout:
-            text = (f"Opponents can see that we have {holder['name']} holding the Operator in "
-                    f"{holder['op_rounds']} of {holder['rounds']} {side_word} rounds ({share:.0%}); "
-                    + _op_reference(op, r.side))
-        add(text, "operator", f"Operator on {side_word}")
+        add(f"{holder['name']} holds the Operator in {holder['op_rounds']} of {holder['rounds']} rounds "
+            f"({holder['op_rounds'] / holder['rounds']:.0%}); other teams' main Operator player: median {median:.0%}.",
+            "operator", f"Operator on {side_word}")
 
-    def add_own_setup() -> None:
-        subjects = [item for item in r.items if item.layer != "league"]
-        if not subjects:
-            return
-        item = _plan_own(r.items, r.side)
-        if item is None:
-            text = ("Opponents can see that everything we set is a league standard."
-                    if r.self_scout else "Everything they set is a league standard.")
-        else:
-            spot = item.spot
-            place = _spot_place_text(_display_spot(item), item.layer, item.league_rate)
-            location = place if spot.ability in utility.THROWN_PLACED else f"at {place}"
-            text = (f"Opponents can see that we set {spot.agent.title()}'s {spot.label} {location}; "
-                    f"{spot.rounds} of {spot.of_rounds} {side_word} rounds with {spot.agent.title()} ({spot.share:.0%})."
-                    if r.self_scout else
-                    f"Their own set-up: {spot.agent.title()}'s {spot.label} {location}; "
-                    f"{spot.rounds} of {spot.of_rounds} {side_word} rounds with {spot.agent.title()} ({spot.share:.0%}).")
-        add(text, "setups", "Set-ups by agent")
-
-    def add_top_ultimate() -> None:
+    def top_ultimate() -> None:
         rows = (r.ultimates or {}).get("rows", [])
-        if not rows:
-            return
-        row = max(rows, key=lambda value: value["rounds"])
-        zones = ", ".join(f"{zone}: {count} of {row['rounds']}" for zone, count in row["zones"].items()) or "no measured cast zones"
-        plant_word = "our plant" if r.self_scout else "their plant"
-        after = (f"{row['after_plant']} of {row['rounds']} after {plant_word}" if r.side == "attacker" else
-                 f"{row['after_plant']} of {row['rounds']} after the plant, during the retake")
-        text = (f"{row['player']} · {_ability_text(row['ability'])}: {row['rounds']} of {row['of_rounds']} "
-                f"{side_word} rounds ({row['share']:.0%}), median {_ultimate_time(row['t_med'])}; {zones}; {after}.")
-        if r.self_scout:
-            text = (f"Opponents can see that we used {row['player']}'s {_ability_text(row['ability'])} in "
-                    f"{row['rounds']} of {row['of_rounds']} {side_word} rounds ({row['share']:.0%}), median "
-                    f"{_ultimate_time(row['t_med'])}; {zones}; {after}.")
-        add(text, "ultimates", "Ultimates")
-
-    def add_duel_leader() -> None:
-        if roster:
-            return
-        players = (r.duels or {}).get("players", [])
-        if not players:
-            return
-        player = max(players, key=lambda value: value["duels"])
-        call = ", ".join(player["kill_calls"]) or "not named"
-        text = (f"First-duel leader, {player['name']}: won {player['won_duels']} of {player['duels']} first duels · "
-                f"median {utility.clock(player['t_med'])}; first kills at {call}.")
-        if r.self_scout:
-            text = (f"Opponents can see that we had {player['name']} as our first-duel leader and won "
-                    f"{player['won_duels']} of "
-                    f"{player['duels']} first duels · median {utility.clock(player['t_med'])}; first kills at {call}.")
-        add(text, "firstduels", "First duels")
+        if rows:
+            row = max(rows, key=lambda value: value["rounds"])
+            zones = ", ".join(f"{zone}: {count} of {row['rounds']}" for zone, count in row["zones"].items())
+            after = f"after {their} plant" if r.side == "attacker" else "after the plant, during the retake"
+            add(f"Most used ultimate: {row['player']}'s {_ability_text(row['ability'])}, {row['rounds']} of {row['of_rounds']} "
+                f"{side_word} rounds ({row['share']:.0%}), median {_ultimate_time(row['t_med'])}"
+                + (f"; {zones}" if zones else "") + f"; {row['after_plant']} of {row['rounds']} {after}.",
+                "ultimates", "Ultimates")
 
     if r.side == "attacker" and not roster:
-        data = r.site_hits or {}
-        sites = data.get("sites", [])
-        main_site = max(sites, key=lambda value: value["plants"]) if sites else None
-        if main_site and data.get("total", 0):
-            add(r.lead, "sitehits", "Where they hit")
-            execute = next((site for site in (r.executes or {}).get("sites", [])
-                            if site["zone"] == main_site["zone"]), None)
-            if execute:
-                opening = execute.get("opening_call")
-                if opening:
-                    opening_text = (f"Opponents can see that we opened our {execute['zone']} hit with "
-                                    f"{opening['agent'].title()}'s {_ability_text(opening['ability'])}; it came first in "
-                                    f"{opening['count']} of {execute['plants']} {execute['zone']} plants."
-                                    if r.self_scout else
-                                    f"Call the {execute['zone']} hit on {opening['agent'].title()}'s "
-                                    f"{_ability_text(opening['ability'])}: it came first in {opening['count']} of "
-                                    f"{execute['plants']} {execute['zone']} plants.")
-                else:
-                    opening_text = "No listed ability pair came first often enough to name a call."
-                pairs = sorted(execute.get("pairs", []),
-                               key=lambda pair: (-pair["count"], -pair["median_before"], pair["agent"], pair["ability"]))[:2]
-                pair_text = []
-                for pair in pairs:
-                    league = pair["league"]
-                    league_text = (f"league {league['share']:.0%}, {league['count']} of {league['total']}"
-                                   if league["total"] else "no league figure, 0 of 0")
-                    pair_text.append(f"{pair['agent'].title()} {_ability_text(pair['ability'])} from {pair['callout']} "
-                                     f"{pair['count']} of {execute['plants']}, {utility.clock(pair['median_before'])} "
-                                     f"before the plant ({league_text})")
-                text = opening_text + (" " + "; ".join(pair_text) + "." if pair_text else "")
-                add(text, "executes", "How they hit each site")
-            post = next((site for site in (r.post_plant or {}).get("sites", [])
-                         if site["zone"] == main_site["zone"]), None)
-            after = main_site.get("after", post.get("after") if post else None)
-            if after:
-                selected = {**after, "callouts": after.get("callouts", [])[:2]}
-                text = _afterplant_text(selected)
-                if r.self_scout:
-                    callouts = ", ".join(f"{value['name']} in {value['rounds']}" for value in selected["callouts"])
-                    text = (f"Opponents can see that we had {after['mean_alive']:.1f} attackers alive on average "
-                            f"{utility.POSTPLANT_T} s after a plant at {after['zone']} ({after['measured']} of "
-                            f"{after['plants']} rounds); at least one at {callouts} of {after['measured']}."
-                            if after["measured"] else
-                            f"Opponents can see that no attacker positions were recorded {utility.POSTPLANT_T} s "
-                            f"after a plant at {after['zone']} (0 of {after['plants']} plants).")
-                add(text, "sitehits", "Where they hit")
-        add_duel_leader()
-        pistol = r.pistol
-        if pistol and pistol.get("rounds", 0):
-            plants = pistol.get("plants", {})
-            zone = max(plants, key=lambda value: (plants[value], value)) if plants else None
-            base = f"Won {pistol['won']} of {pistol['rounds']} pistol rounds on this side."
-            if zone:
-                base += f" Attack pistol plant zones: {zone}: {plants[zone]} of {pistol['rounds']}."
-            else:
-                base += " Attack pistol plant zones: no plants recorded."
-            text = (f"Opponents can see that we {base[0].lower() + base[1:]}" if r.self_scout else base)
-            add(text, "pistols", "Pistol and the two rounds after")
-        add_operator()
-    elif r.side == "attacker" and roster:
-        add_own_setup()
-        add_top_ultimate()
-        add_operator()
+        sites = (r.site_hits or {}).get("sites", [])
+        if sites:
+            main = max(sites, key=lambda value: value["plants"])
+            site_results(sites)
+            hit = next((site for site in (r.executes or {}).get("sites", []) if site["zone"] == main["zone"]), None)
+            if hit:
+                execute(hit)
+            if main.get("after"):
+                add(_afterplant_text({**main["after"], "callouts": main["after"].get("callouts", [])[:2]}),
+                    "sitehits", "Where they hit")
+        first_duels()
+        pistol()
+        operator()
+    elif r.side == "attacker":
+        own_setup()
+        top_ultimate()
+        operator()
     else:
         formation = r.formation or {}
-        total = formation.get("total", 0)
-        tops = formation.get("top", [])
-        stacked = formation.get("stacked", {})
-        if total and tops and stacked:
-            top = tops[0]
-            text = (f"Opponents can see that we had our most frequent formation at {top['formation']} in {top['rounds']} of "
-                    f"{total} defense rounds ({top['share']:.0%}); stacked: {utility.FORMATION_STACK}+ defenders on "
-                    f"one site in {stacked['rounds']} of {total} rounds ({stacked['rounds'] / total:.0%})."
-                    if r.self_scout else
-                    f"Most frequent formation: {top['formation']} in {top['rounds']} of {total} defense rounds "
-                    f"({top['share']:.0%}); stacked: {utility.FORMATION_STACK}+ defenders on one site in "
-                    f"{stacked['rounds']} of {total} rounds ({stacked['rounds'] / total:.0%}).")
-            add(text, "formations", f"Where the five stand at 0:{utility.FORMATION_T:02d}")
-        rotations = formation.get("rotations")
-        if not roster and rotations and rotations.get("total", 0):
-            text = (f"Opponents can see that we changed site between 0:{utility.FORMATION_T:02d} and "
-                    f"0:{utility.ROTATION_T:02d} in {rotations['rounds']} of {rotations['total']} rounds; "
-                    f"{_rotation_moves(rotations['moves'])}." if r.self_scout else
-                    f"A defender changed site between 0:{utility.FORMATION_T:02d} and 0:{utility.ROTATION_T:02d} "
-                    f"in {rotations['rounds']} of {rotations['total']} rounds; {_rotation_moves(rotations['moves'])}.")
-            add(text, "formations", f"Where the five stand at 0:{utility.FORMATION_T:02d}")
-        retakes = (r.post_plant or {}).get("sites", [])
-        measured = [site for site in retakes if site.get("plants") and site.get("league", {}).get("total")]
-        if measured:
-            site = max(measured, key=lambda value: abs(value["won"] / value["plants"] - value["league"]["share"]))
+        total, stand = formation.get("total", 0), f"Where the five stand at 0:{utility.FORMATION_T:02d}"
+        if total and formation.get("top"):
+            top, stacked = formation["top"][0], formation["stacked"]["rounds"]
+            add(f"Most frequent formation: {top['formation']} in {top['rounds']} of {total} defense rounds "
+                f"({top['share']:.0%}); {utility.FORMATION_STACK}+ defenders on one site in {stacked} of {total} "
+                f"({stacked / total:.0%}).", "formations", stand)
+        moves = formation.get("rotations") or {}
+        if moves.get("total"):
+            add(f"A defender changed site between 0:{utility.FORMATION_T:02d} and 0:{utility.ROTATION_T:02d} in "
+                f"{moves['rounds']} of {moves['total']} rounds; {_rotation_moves(moves['moves'])}.", "formations", stand)
+        site = _plan_retake((r.post_plant or {}).get("sites", []))
+        if site:
             league = site["league"]
-            relation = _rate_relation(site["won"] / site["plants"], league["share"])
-            text = (f"Opponents can see that we won {site['won']} of {site['plants']} rounds at the {site['zone']} retake, "
-                    f"{relation} the league's {league['share']:.0%} ({league['won']} of {league['total']})."
-                    if r.self_scout else
-                    f"Their {site['zone']} retake: {site['won']} of {site['plants']}, {relation} the league's "
-                    f"{league['share']:.0%}. League result: {league['won']} of {league['total']}.")
-            add(text, "retakes", "Retakes by site")
-        add_own_setup()
-        add_duel_leader()
-        add_top_ultimate()
+            add(f"{their.title()} {site['zone']} retake: won {site['won']} of {site['plants']}, "
+                f"{_rate_relation(site['won'] / site['plants'], league['share'])} the league's {league['share']:.0%} "
+                f"({league['won']} of {league['total']}).", "retakes", "Retakes by site")
+        own_setup()
+        if not roster:
+            first_duels()
+        top_ultimate()
     return plan
 
 

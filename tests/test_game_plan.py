@@ -31,11 +31,11 @@ def _duels():
     }], "left_out": 1, "league": {}}
 
 
-def _operator(share=0.6, median=0.4):
+def _operator(share=0.6, median=0.4, rounds=20):
     return utility.OpProfile(
-        holders=[{"name": "Player A", "agents": ["viper"], "op_rounds": int(share * 10),
-                  "rounds": 10, "kills": 2, "opening": 1, "t_med": 40, "bands": {}}],
-        spots=[], league_share=median, rounds=10, team_shares=[median - 0.1, median, median + 0.1],
+        holders=[{"name": "Player A", "agents": ["viper"], "op_rounds": round(share * rounds),
+                  "rounds": rounds, "kills": 2, "opening": 1, "t_med": 40, "bands": {}}],
+        spots=[], league_share=median, rounds=rounds, team_shares=[median - 0.1, median, median + 0.1],
     )
 
 
@@ -118,13 +118,15 @@ def test_attack_plan_follows_rules_and_skips_empty_execute_and_afterplant():
 
     assert [line["tag"] for line in plan] == ["G1", "G2", "G3", "G4", "G5", "G6"]
     assert [line["anchor"] for line in plan] == ["sitehits", "executes", "sitehits", "firstduels", "pistols", "operator"]
+    assert plan[0]["text"] == ("They won 4 of 6 rounds with a plant at C, 1 of 2 at A; 1 of 2 without a plant.")
+    assert plan[0]["text"] != report.lead  # the headline above the block already gives the site split
     assert "Call the C hit" in plan[1]["text"]
-    assert "Fade Prowler from C Lobby 4 of 6, 0:18 before the plant" in plan[1]["text"]
-    assert "Omen Paranoia from C Main 3 of 6, 0:14 before the plant" in plan[1]["text"]
+    assert "Fade Prowler from C Lobby in 4 of 6, 0:18 before the plant" in plan[1]["text"]
+    assert "Omen Paranoia from C Main in 3 of 6, 0:14 before the plant" in plan[1]["text"]
     assert "3.2 attackers alive" in plan[2]["text"] and "C Bend in 4" in plan[2]["text"]
-    assert "Player A" in plan[3]["text"] and "won 5 of 8 first duels" in plan[3]["text"]
-    assert "Won 5 of 7 pistol rounds" in plan[4]["text"] and "C: 3 of 7" in plan[4]["text"]
-    assert "Other teams' main Operator player" in plan[5]["text"]
+    assert "Player A" in plan[3]["text"] and "won 5 of 8, median 0:22" in plan[3]["text"]
+    assert plan[4]["text"] == "They won 5 of 7 pistol rounds on this side; planted most often at C (3 of 7)."
+    assert plan[5]["text"] == "Player A holds the Operator in 12 of 20 rounds (60%); other teams' main Operator player: median 40%."
 
     sparse = _attack_report(executes=None, post_plant=None, site_hits={"total": 10, "sites": [],
                                                                        "without": {"rounds": 0, "won": 0}})
@@ -145,8 +147,7 @@ def test_defense_retakes_choose_largest_absolute_gap_and_keep_rule_order():
     plan = scout.game_plan(_defense_report())
 
     assert [line["anchor"] for line in plan] == ["formations", "formations", "retakes", "setups", "firstduels", "ultimates"]
-    assert "A retake: 16 of 20, above the league's 20%" in plan[2]["text"]
-    assert "16 of 20" in plan[2]["text"] and "4 of 20" in plan[2]["text"]
+    assert plan[2]["text"] == "Their A retake: won 16 of 20, above the league's 20% (4 of 20)."
     assert "A2 B2 Mid1 in 20 of 100" in plan[0]["text"]
     assert "changed site between 0:10 and 0:30 in 40 of 100 rounds" in plan[1]["text"]
     assert "Viper's Toxic Screen" in plan[3]["text"]
@@ -159,7 +160,7 @@ def test_defense_retake_plan_can_name_the_largest_gap_below_league():
     report.post_plant["sites"][0]["league"] = {"won": 16, "total": 20, "share": 0.8}
     report.post_plant["sites"][1]["league"] = {"won": 5, "total": 10, "share": 0.5}
 
-    assert "A retake: 2 of 20, below the league's 80%" in scout.game_plan(report)[2]["text"]
+    assert "A retake: won 2 of 20, below the league's 80%" in scout.game_plan(report)[2]["text"]
 
 
 def test_defense_own_setup_matches_the_headline_note_when_headline_is_standard():
@@ -174,12 +175,53 @@ def test_defense_own_setup_matches_the_headline_note_when_headline_is_standard()
     assert "Their own set-up: Viper's Shear" in scout.game_plan(report)[3]["text"]
 
 
-def test_self_scout_rephrases_each_finding_as_opponent_view():
-    report = _defense_report(self_scout=True)
-    plan = scout.game_plan(report)
+def test_self_scout_speaks_of_us_and_says_once_that_opponents_see_it():
+    for report in (_defense_report(self_scout=True, kicker="Self-scouting"),
+                   _attack_report(self_scout=True, kicker="Self-scouting")):
+        plan = scout.game_plan(report)
+        assert len(plan) == 6
+        assert not any(re.search(r"\b(they|their)\b", line["text"], re.I) for line in plan), [line["text"] for line in plan]
+        assert any(re.search(r"\b(we|our)\b", line["text"], re.I) for line in plan)
+        assert sum("what opponents can see of us" in line for line in scout.facts(report)["lines"]) == 1
 
-    assert len(plan) == 6
-    assert all(line["text"].startswith("Opponents can see that we ") for line in plan), [line["text"] for line in plan]
+
+def test_pistol_line_never_names_rounds_without_a_plant_as_the_zone():
+    report = _attack_report()
+    report.pistol["plants"] = {"no plant": 4, "A": 2, "C": 1}
+    assert "planted most often at A (2 of 7)" in scout.game_plan(report)[4]["text"]
+    report.pistol["plants"] = {"no plant": 7}
+    assert scout.game_plan(report)[4]["text"] == "They won 5 of 7 pistol rounds on this side."
+
+
+def test_retake_line_does_not_rest_on_a_few_plants():
+    def site(zone, plants, won):
+        return {"zone": zone, "plants": plants, "won": won, "league": {"won": 30, "total": 100, "share": 0.3}}
+    assert scout._plan_retake([site("A", 20, 8), site("B", 2, 2)])["zone"] == "A"
+    assert scout._plan_retake([site("A", 3, 1), site("B", 5, 2)])["zone"] == "B"  # none has enough: the most planted
+    assert scout._plan_retake([]) is None
+
+
+def test_operator_line_needs_enough_rounds_with_it():
+    report = _attack_report(op=_operator(share=0.04, median=0.02, rounds=76))  # 3 of 76 rounds
+    assert "operator" not in [line["anchor"] for line in scout.game_plan(report)]
+
+
+def test_thin_own_setup_is_flagged():
+    item = _item()
+    item.spot.series = 2
+    assert "2 series, thin evidence" in scout.game_plan(_defense_report(items=[item]))[3]["text"]
+    assert "thin" not in scout.game_plan(_defense_report())[3]["text"]
+
+
+def test_a_roster_with_nothing_to_say_has_no_block(monkeypatch):
+    report = _attack_report(kicker="New roster scouting", items=[], op=None, site_hits=None, executes=None,
+                            post_plant=None, duels=None, pistol=None)
+    assert scout.game_plan(report) == []
+    monkeypatch.setattr(scout.maps, "floor_png", lambda *args: (b"", (0, 0, 100, 100)))
+    monkeypatch.setattr(scout.maps, "callouts", lambda *args: [])
+    monkeypatch.setattr(scout, "_floor_distance", lambda *args: np.zeros((scout.maps.GRID, scout.maps.GRID)))
+    assert 'id="gameplan"' not in scout.render(report)
+    assert not any("Game plan" in line for line in scout.facts(report)["lines"])
 
 
 def test_roster_title_and_attack_uses_history_rules_only(monkeypatch):
@@ -244,9 +286,9 @@ def test_gameplan_figures_are_all_reused_in_their_linked_section(monkeypatch):
 
 
 def test_gameplan_styles_wrap_on_small_screens_and_stay_together_in_print():
-    assert ".gameplan li { padding-left:3px; color:var(--ink-2); overflow-wrap:anywhere; }" in scout.CSS
+    assert ".gameplan li { padding-left:40px; text-indent:-40px; color:var(--ink-2); overflow-wrap:anywhere; }" in scout.CSS
     print_styles = scout.CSS.split("@media print", 1)[1]
-    assert ".gameplan { margin:5px 0 7px; padding:4px 0 5px; break-inside:avoid; }" in print_styles
+    assert ".gameplan ~ .grid:has(> #setups) { break-before:page; }" in print_styles
     assert ".finding, .gameplan, .key { break-inside:avoid; }" in print_styles
 
 

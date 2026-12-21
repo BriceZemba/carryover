@@ -102,7 +102,7 @@ def test_only_standard_setup_has_the_singular_league_note():
 
     _, note = scout._lead("Cloud9", "haven", [standard])
 
-    assert note == "It is a league standard: prepare the usual answer."
+    assert note == "Cypher's Cyber Cage is a league standard: prepare the usual answer."
 
 
 def test_lead_uses_attack_rounds_for_attacker_side():

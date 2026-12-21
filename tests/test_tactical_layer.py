@@ -167,7 +167,7 @@ def test_headline_falls_back_and_names_a_thin_own_setup_when_none_is_established
     lead, note = scout._lead("Cloud9 GC", "lotus", [own, standard])
 
     assert lead.startswith("Expect Viper's Toxic Screen")
-    assert note.startswith("That one is a league standard.")
+    assert note.startswith("Viper's Toxic Screen is a league standard.")
     assert "Their strongest own set-up" in note
     assert "2 series, thin evidence" in note
 

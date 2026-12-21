@@ -70,13 +70,15 @@ def problems(root: Path) -> list[str]:
         else:
             kind, side = report_kind.groups()
             game_plan = re.search(r'<section class="gameplan" id="gameplan">(.*?)</section>', text, re.S)
+            fewest = 1 if kind == "roster" else 3  # a roster has no matches together: fewer sections to draw on
             if game_plan is None:
-                out.append(f"{rel}: Game plan block is missing")
+                if kind != "roster":
+                    out.append(f"{rel}: Game plan block is missing")
             else:
                 plan_rows = re.findall(r'<li data-tag="(G\d+)">(.*?)</li>', game_plan.group(1), re.S)
                 tags = [tag for tag, _ in plan_rows]
-                if not 3 <= len(plan_rows) <= 6:
-                    out.append(f"{rel}: Game plan must have 3 to 6 lines (found {len(plan_rows)})")
+                if not fewest <= len(plan_rows) <= 6:
+                    out.append(f"{rel}: Game plan must have {fewest} to 6 lines (found {len(plan_rows)})")
                 if tags != [f"G{i}" for i in range(1, len(tags) + 1)]:
                     out.append(f"{rel}: Game plan tags are not numbered consecutively from G1")
                 for tag, row in plan_rows:
