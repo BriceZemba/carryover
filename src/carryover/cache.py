@@ -10,6 +10,8 @@ Tables (Parquet, one file per series in CACHE_DIR/<table>/, git-ignored, never p
   actions       one row per ability use, damage, plant or defuse, with the
                 positions measured at that moment (t is empty during the buy
                 phase; buy-phase setup casts are in the casts table)
+  plant_positions one row per living, positioned player at the plant and
+                ten seconds later; positions are published only as aggregates
   casts         one row per ability cast from the official supplement,
                 with caster position and time relative to the round
 
@@ -32,6 +34,7 @@ from .feeds import read_jsonl_zst
 
 # Seconds after the end of the buy phase at which every living player's position is sampled.
 SAMPLE_TIMES = (5, 10, 15, 20, 30, 45)
+POSTPLANT_T = 10  # seconds after a plant for the second living-player position snapshot
 
 PRIMARY_WEAPONS = (
     "operator", "outlaw", "marshal", "vandal", "phantom", "guardian", "bulldog",
@@ -82,12 +85,14 @@ class _SeriesParser:
         self.samples: list[dict] = []
         self.kills: list[dict] = []
         self.actions: list[dict] = []
+        self.plant_positions: list[dict] = []
         self.game_id: str | None = None
         self.map: str | None = None
         self.round: dict | None = None
         self.last_pos: dict[str, tuple[float, float, float]] = {}
         self.alive: dict[str, bool] = {}
         self.pending_samples: list[int] = []
+        self.pending_plant_snapshots: list[float] = []
         self.rolled_back: set[str | None] = set()
 
     # --- round lifecycle -------------------------------------------------
@@ -115,6 +120,7 @@ class _SeriesParser:
         self.rounds.append(self.round)
         self.round = None
         self.pending_samples = []
+        self.pending_plant_snapshots = []
 
     def _freeze_end(self, game: dict, t: float) -> None:
         if self.round is None:
@@ -186,6 +192,38 @@ class _SeriesParser:
                     "lag": round(target - (seen - r["freeze_end_ts"]), 3),
                 })
 
+    def _plant_position_snapshot(self, dt: int, target: float) -> None:
+        r = self.round
+        if r is None or r["freeze_end_ts"] is None:
+            return
+        target_t = round(target - r["freeze_end_ts"], 3)
+        for pid, is_alive in self.alive.items():
+            if not is_alive or pid not in self.last_pos:
+                continue
+            x, y, seen = self.last_pos[pid]
+            if seen < r["start_ts"]:
+                continue
+            self.plant_positions.append({
+                "series_id": self.series_id,
+                "game_id": self.game_id,
+                "round": r["round"],
+                "round_start_ts": r["start_ts"],
+                "player_id": pid,
+                "dt": dt,
+                "t": target_t,
+                "x": x,
+                "y": y,
+                "lag": round(target - seen, 3),
+            })
+
+    def _take_plant_snapshots(self, t: float) -> None:
+        pending, self.pending_plant_snapshots = self.pending_plant_snapshots, []
+        for target in pending:
+            if t >= target:
+                self._plant_position_snapshot(POSTPLANT_T, target)
+            else:
+                self.pending_plant_snapshots.append(target)
+
     def _measured(self, pid: str | None, t: float) -> tuple:
         """Position of a player and how old it is (0.0 = measured at this event)."""
         if pid not in self.last_pos:
@@ -219,6 +257,9 @@ class _SeriesParser:
             "target_y": ty,
             "target_lag": tlag,
         })
+        if etype == "player-completed-plantBomb" and r["freeze_end_ts"] is not None:
+            self._plant_position_snapshot(0, t)
+            self.pending_plant_snapshots.append(t + POSTPLANT_T)
 
     # --- main loop -------------------------------------------------------
     def feed(self, envelope: dict) -> None:
@@ -244,6 +285,7 @@ class _SeriesParser:
                 self.map = game["map"].get("name")
 
             # Positions first, so a sample taken at this event can use them.
+            self._take_plant_snapshots(t)
             if game:
                 self._take_samples(t)
                 self._update_positions(game, t)
@@ -362,9 +404,10 @@ def parse_series(series_id: str) -> dict[str, list[dict]]:
         "samples": parser.samples,
         "kills": parser.kills,
         "actions": parser.actions,
+        "plant_positions": parser.plant_positions,
         "casts": _assign_casts(series_id, rounds),
     }
-    for name in ("player_rounds", "samples", "kills", "actions", "casts"):
+    for name in ("player_rounds", "samples", "kills", "actions", "plant_positions", "casts"):
         tables[name] = [
             row for row in tables[name]
             if row["game_id"] in keep
@@ -424,6 +467,7 @@ def build(series_ids: list[str], workers: int) -> dict:
         "rows": counts,
         "seconds": round(time.time() - started, 1),
         "sample_times": SAMPLE_TIMES,
+        "postplant_t": POSTPLANT_T,
     }
     config.CACHE_DIR.mkdir(parents=True, exist_ok=True)
     (config.CACHE_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")

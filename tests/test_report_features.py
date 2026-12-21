@@ -270,6 +270,7 @@ def test_site_guard_accepts_a_small_aggregate_report(tmp_path):
         '<section class="formations"><h2>Where the five stand at 0:10</h2>'
         '<p class="rotation-note" data-tag="F6">between 0:10 and 0:30</p></section>'
         '<section class="retakes"><p data-tag="R0">No plant: won 1 of 1</p></section>'
+        '<section class="plant-position-map"><p class="ppalt">No repeated callouts.</p></section>'
         '<section class="ultimates"></section>'
         '<section class="firstduels"></section><section class="pistols"></section></main>'
         '<g class="spot fam0"><circle /><circle /></g>'
@@ -313,7 +314,8 @@ def test_site_guard_requires_tactical_sections_and_counted_percentages(tmp_path)
         '<section class="firstduels"></section><section class="pistols"></section>'
         '<section class="sitehits"><div class="sitehit-row" data-sitebuy="{}"><b>[H1] A</b>'
         '<span>2 of 5 attack rounds with a plant here (40%)</span>'
-        '<span>Median 1:15 after buy phase · won 1 of 2 (50%)</span></div></section></main>',
+        '<span>Median 1:15 after buy phase · won 1 of 2 (50%)</span></div></section>'
+        '<section class="plant-position-map"><p class="ppalt">No repeated callouts.</p></section></main>',
         encoding="utf-8",
     )
 

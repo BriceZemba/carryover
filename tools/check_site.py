@@ -14,6 +14,7 @@ Usage:  python tools/check_site.py [site folder]
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import sys
@@ -120,14 +121,51 @@ def problems(root: Path) -> list[str]:
             ultimate_section = re.search(r'<section class="ultimates">(.*?)</section>', text, re.S)
             if ultimate_section is None:
                 out.append(f"{rel}: ultimate section is missing")
+            expected_position_map = side == "defender" or (side == "attacker" and kind != "roster")
+            position_map = re.search(r'<section class="plant-position-map">(.*?)</section>', text, re.S)
+            if expected_position_map and position_map is None:
+                out.append(f"{rel}: plant-position map is missing")
+            elif not expected_position_map and position_map is not None:
+                out.append(f"{rel}: unexpected plant-position map")
+            if position_map is not None:
+                map_body = position_map.group(1)
+                map_markers = re.findall(
+                    r'<g class="ppm ([^"]+)" data-callout="([^"]+)" data-rounds="(\d+)">(.*?)</g>',
+                    map_body, re.S)
+                callouts = [row[1] for row in map_markers]
+                if len(callouts) != len(set(callouts)):
+                    out.append(f"{rel}: plant-position map repeats a callout marker")
+                if re.search(r'data-(?:player|series|game|round|x|y)=|\b(?:player_id|series_id|plant_positions)\b', map_body):
+                    out.append(f"{rel}: plant-position map contains raw position records")
+                for _classes, name, count, marker in map_markers:
+                    if int(count) < 2:
+                        out.append(f"{rel}: plant-position callout {name!r} is below the repeated-round threshold")
+                    if marker.count("<circle") != 1:
+                        out.append(f"{rel}: plant-position callout {name!r} must have exactly one marker")
+                if "Text alternative" not in map_body and 'class="ppalt"' not in map_body:
+                    out.append(f"{rel}: plant-position map has no text alternative")
+            if side == "attacker" and kind != "roster":
+                sitehit_rows = re.findall(r'<div class="sitehit-row"[^>]*>.*?</div>', text, re.S)
+                for row in sitehit_rows:
+                    tag = re.search(r'data-tag="H(\d+)"', row)
+                    plant_count = re.search(r'class="site-count">(\d+) of \d+ attack rounds with a plant here', row)
+                    if tag and plant_count and int(plant_count.group(1)) >= 5:
+                        line_tag = f'A{tag.group(1)}'
+                        if f'data-tag="{line_tag}"' not in row or f'[{line_tag}]' not in row:
+                            out.append(f"{rel}: site-hit row H{tag.group(1)} is missing its after-plant line")
+            if side == "defender":
+                if retake_section is not None:
+                    for row in re.findall(r'<div class="retake-row"[^>]*>.*?</div>', retake_section.group(1), re.S):
+                        if "Retake set-up:" not in row:
+                            out.append(f"{rel}: retake row is missing its position summary")
             for label, section in (("execute", execute_section), ("retake", retake_section),
                                    ("ultimate", ultimate_section)):
                 if section is None:
                     continue
-                visible = re.sub(r"<[^>]+>", " ", section.group(1))
-                for sentence in re.split(r"[.;]", visible):
+                visible = html.unescape(re.sub(r"<[^>]+>", " ", section.group(1)))
+                for sentence in re.split(r";|(?<!\d)\.(?!\d)", visible):
                     if "%" in sentence and not re.search(r"\d+ of \d+", sentence):
-                        out.append(f"{rel}: {label} percentage lacks round counts")
+                        out.append(f"{rel}: {label} percentage lacks round counts: {sentence.strip()}")
                 if re.search(r"(?:caused|because of|leads to).{0,80}won \d+ of \d+|won \d+ of \d+.{0,80}(?:caused|because of|leads to)",
                              visible, re.I | re.S):
                     out.append(f"{rel}: {label} win figure is framed as causal")
@@ -175,7 +213,8 @@ def problems(root: Path) -> list[str]:
             if centres != 1 or directions != 1:
                 out.append(f"{rel}: lineup {i} has {centres} centres and {directions} directions")
         circles = len(re.findall(r"<circle ", text))
-        if circles > spots * MAX_SHAPES_PER_SPOT + lineup_starts:
+        position_markers = len(re.findall(r'<g class="ppm [^"]+" data-callout="[^"]+" data-rounds="\d+">', text))
+        if circles > spots * MAX_SHAPES_PER_SPOT + lineup_starts + position_markers:
             out.append(f"{rel}: {circles} circles for {spots} set-ups and {lineup_starts} lineups")
         m = re.search(r'<script type="application/json" id="tipdata">(.*?)</script>', text, re.S)
         if m:

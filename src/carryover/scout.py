@@ -802,6 +802,51 @@ def _formation_section(r: Report) -> str:
     return head + '<div class="formation-list">' + "".join(rows) + '</div></section>'
 
 
+def _afterplant_text(data: dict) -> str:
+    total, measured, missing = data["plants"], data["measured"], data["missing"]
+    if not measured:
+        return (f"After planting at {data['zone']} ({total}): no +{utility.POSTPLANT_T} s position snapshots; "
+                f"{missing} of {total} plant rounds lack a +{utility.POSTPLANT_T} s snapshot.")
+    callouts = "; ".join(f"at least one at {row['name']} in {row['rounds']} of {measured}"
+                          for row in data.get("callouts", [])) or "no callout repeats in the measured rounds"
+    missing_text = (f"; {missing} of {total} plant rounds lack a +{utility.POSTPLANT_T} s snapshot and are left out"
+                    if missing else "")
+    return (f"After planting at {data['zone']} ({total}): {utility.POSTPLANT_T} s later, "
+            f"{data['mean_alive']:.1f} attackers alive on average "
+            f"across {measured} of {total} plant rounds with snapshots; {callouts}{missing_text}.")
+
+
+def _retake_setup_text(data: dict) -> str:
+    total, measured, missing = data["plants"], data["measured"], data["missing"]
+    if not measured:
+        return (f"Retake set-up: no dt=0 position snapshots; 0 of {total} plant rounds were measured, "
+                f"and {missing} of {total} lack a position snapshot.")
+    others = ", ".join(f"{row['zone']} in {row['rounds']} of {measured} measured rounds"
+                        for row in data.get("others", [])) or f"no off-site zone in {measured} measured rounds"
+    missing_text = f"; {missing} of {total} plant rounds lack a position snapshot" if missing else ""
+    return (f"Retake set-up: {data['mean_alive']:.1f} defenders alive at the plant across {measured} of {total} "
+            f"plant rounds with snapshots; at least one already on {data['zone']} in {data['on_site']} of {measured}; "
+            f"others from {others}{missing_text}.")
+
+
+def _position_map_alt(data: dict, side: str) -> str:
+    callouts = data.get("callouts", [])
+    measured, total, missing = data.get("measured", 0), data.get("plants", 0), data.get("missing", 0)
+    if not callouts:
+        body = "No callout reached the two-round map threshold."
+    else:
+        parts = []
+        for row in callouts:
+            zones = ", ".join(f"{site} {count} of {measured}" for site, count in row.get("by_site", {}).items())
+            parts.append(f"{row['name']}: {row['rounds']} of {measured} measured rounds"
+                         + (f" ({zones})" if zones else ""))
+        body = "; ".join(parts) + "."
+    missing_text = (f" {missing} of {total} plant rounds have no position snapshot and are left out."
+                    if missing else f" {measured} of {total} plant rounds have a position snapshot.")
+    title = "post-plant" if side == "attacker" else "retake"
+    return f"{title.title()} positions by callout: {body}{missing_text}"
+
+
 def _site_hits_section(r: Report) -> str:
     if r.site_hits is None:
         return ""
@@ -817,6 +862,7 @@ def _site_hits_section(r: Report) -> str:
         buy_data = html.escape(json.dumps(site.get("by_buy", {}), separators=(",", ":")))
         post = next((row for row in (r.post_plant or {}).get("sites", []) if row["zone"] == site["zone"]), None)
         post_line = ""
+        after_line = ""
         if post is not None:
             league = post["league"]
             league_text = (f"league {league['share']:.0%} ({league['won']} of {league['total']})"
@@ -826,11 +872,15 @@ def _site_hits_section(r: Report) -> str:
                           f"with {post['alive_threshold'] - 1} or fewer: {post['alive_low']['won']} of {low_n}")
             post_line = (f'<span class="post-plant">Won after the plant {html.escape(alive_text)}; '
                          f'{html.escape(_league_after_plant(post["league"]))}.</span>')
+            after = site.get("after", post.get("after"))
+            if after is not None:
+                after_line = (f'<span class="afterplant" data-tag="A{i}">[A{i}] '
+                              f'{html.escape(_afterplant_text(after))}</span>')
         rows.append(f'<div class="sitehit-row" data-tag="H{i}" data-zone="{html.escape(site["zone"])}" data-sitebuy="{buy_data}">'
                     f'<b>[H{i}] {html.escape(name)}</b>'
                     f'<span class="site-count">{site["plants"]} of {total} attack rounds with a plant here ({site["share"]:.0%})</span>'
                     f'<span class="site-result">Median {utility.clock(site["t_med"])} after the buy phase across {site["plants"]} plants · '
-                    f'won {site["won"]} of {site["plants"]} ({win_rate:.0%})</span>{post_line}</div>')
+                    f'won {site["won"]} of {site["plants"]} ({win_rate:.0%})</span>{post_line}{after_line}</div>')
     without = data["without"]
     share = without["rounds"] / total
     no_plant_rate = without["won"] / without["rounds"] if without["rounds"] else 0
@@ -934,12 +984,61 @@ def _retakes_section(r: Report) -> str:
                     f"({share:.0%}); won {site['won']} of {site['plants']} ({rate:.0%}){defuse}; "
                     f"median plant time {utility.clock(site['t_med'])}; {league_text}. "
                     f"With {high_name} at the plant: won {high['won']} of {high['rounds']}; "
-                    f"with {low_name}: won {low['won']} of {low['rounds']}.")
+                    f"with {low_name}: won {low['won']} of {low['rounds']}. ")
+        if site.get("retake_setup") is not None:
+            row_text += _retake_setup_text(site["retake_setup"])
         pieces.append(f'<div class="retake-row" data-tag="R{n}"><b>[R{n}] {html.escape(row_text)}</b>'
                       f'<span class="retake-call">{html.escape(call)}</span></div>')
     no_plant = data.get("no_plant", {"rounds": 0, "won": 0})
     pieces.append(f'<p class="plain" data-tag="R0">No plant: won {no_plant["won"]} of {no_plant["rounds"]}.</p>')
     return "".join(pieces) + "</section>"
+
+
+def _pp_map(r: Report, href: str, box, kind: str) -> str:
+    attacking = kind in ("attack", "attacker")
+    if attacking and r.kicker.startswith("New roster"):
+        return ""
+    data = (r.post_plant or {}).get("position_map", {})
+    callouts = data.get("callouts", [])
+    x0, y0, w, h = box
+    coords = {str(c["name"]): c for c in maps.callouts(r.map_name)}
+    markers = []
+    label_positions = []
+    site_order = {"A": 0, "B": 1, "C": 2, "Mid": 3, "other": 4}
+    for row in callouts:
+        callout = str(row["name"])
+        point = coords.get(callout)
+        if point is None:
+            continue
+        u, v = (float(value) for value in _uv(r.map_name, point["x"], point["y"]))
+        label_positions.append((u, v))
+        by_site = row.get("by_site", {})
+        site = min(by_site, key=lambda value: (-by_site[value], site_order.get(value, 9), value)) if by_site else "other"
+        radius = min(3 + math.sqrt(max(row["rounds"], 0)) * 0.7, 9.0)
+        markers.append(
+            f'<g class="ppm site-{html.escape(site.casefold())}" data-callout="{html.escape(callout)}" '
+            f'data-rounds="{int(row["rounds"])}"><circle cx="{u:.1f}" cy="{v:.1f}" r="{radius:.1f}"/>'
+            f'<text class="ppnum" x="{u:.1f}" y="{v + 1:.1f}">{int(row["rounds"])}</text></g>')
+    word = "after the plant" if attacking else "at the plant"
+    title = (f"{r.map_name.title()}, where they sit after the plant" if attacking else
+             f"{r.map_name.title()}, where the retake starts")
+    legend = "".join(f'<span><i class="ppdot site-{site.casefold()}"></i>{site} plant</span>'
+                      for site in ("A", "B", "C"))
+    if any(row.get("by_site", {}).get("other", 0) for row in callouts):
+        legend += '<span><i class="ppdot site-other"></i>Other plant site</span>'
+    alternative = _position_map_alt(data, r.side)
+    return (f'<section class="plant-position-map"><h2>{html.escape(title)}</h2>'
+            f'<p class="plain">Each marker shows rounds with at least one living player at that named callout '
+            f'{html.escape(word)}. Size is the number of rounds; colour shows the plant site.</p>'
+            f'<div class="grid solo ppgrid"><div class="screen"><div class="cap"><b>{html.escape(title)}</b>'
+            '<span class="capr"><button class="fs noprint" type="button" hidden '
+            'aria-label="Show the map full screen">Full screen</button></span></div>'
+            f'<div class="mapwrap"><svg viewBox="{x0} {y0} {w} {h}" role="img" aria-label="{html.escape(title)}">'
+            f'<image href="{html.escape(href)}" x="{x0}" y="{y0}" width="{w}" height="{h}"/>'
+            f'<g>{_site_letters(r.map_name)}</g><g>{_callout_labels(r.map_name, box, label_positions)}</g>'
+            f'<g>{"".join(markers)}</g></svg></div></div></div>'
+            f'<div class="pplegend" aria-label="Plant site colours">{legend}</div>'
+            f'<p class="ppalt">{html.escape(alternative)}</p></section>')
 
 
 def _ultimate_time(seconds: float) -> str:
@@ -1447,6 +1546,7 @@ h1 { font:600 clamp(32px,4.4vw,48px)/1.05 var(--head); letter-spacing:-.02em; ma
 .grid.solo { border-top:1px solid var(--steel); border-radius:8px; }
 .screen { background:var(--screen); color:#d9dee3; border-radius:0 0 0 7px; position:sticky; top:0; }
 .grid.solo .screen { border-radius:7px 0 0 7px; }
+.ppgrid .screen { grid-column:1 / -1; border-radius:7px; }
 .cap { display:flex; justify-content:space-between; gap:12px; padding:12px 16px 0; font-size:14px; color:#9aa3ac; }
 .cap b { color:#eef1f3; font-weight:600; }
 .mapwrap { padding:6px 10px 12px; }
@@ -1477,6 +1577,7 @@ svg { width:100%; height:auto; display:block; }
 .sitehit-row { grid-template-columns:minmax(100px,.7fr) minmax(180px,1fr) minmax(240px,1.5fr); }
 .formation-row b, .sitehit-row b { font-weight:650; }
 .formation-row > span, .sitehit-row > span { color:var(--ink-2); }
+.sitehit-row .afterplant { grid-column:2 / -1; color:var(--ink-2); }
 .execute-site, .retake-row, .ultimate-row { border-top:1px solid var(--line); padding:12px 0; max-width:900px; color:var(--ink-2); line-height:1.55; }
 .execute-site h3 { font:600 17px/1.3 var(--head); color:var(--ink); margin:0 0 5px; }
 .execute-site p { margin:4px 0; }
@@ -1491,6 +1592,17 @@ svg { width:100%; height:auto; display:block; }
 .duel-row b { font-weight:650; }
 .duel-row > span { color:var(--ink-2); }
 .duel-row .sub { grid-column:2; }
+.ppgrid { max-width:1100px; }
+.ppm { color:var(--ink-2); }
+.ppm.site-a { color:var(--f0); } .ppm.site-b { color:var(--f1); } .ppm.site-c { color:var(--f2); }
+.ppm.site-other { color:var(--ink-3); }
+.ppm circle { fill:currentColor; fill-opacity:.88; stroke:#111316; stroke-width:.7; }
+.ppnum { font-size:2.7px; font-weight:700; fill:#fff; text-anchor:middle; pointer-events:none; }
+.pplegend { display:flex; flex-wrap:wrap; gap:8px 18px; margin:9px 0 0; color:var(--ink-2); font-size:13px; }
+.pplegend span { display:inline-flex; align-items:center; gap:6px; }
+.ppdot { width:10px; height:10px; border-radius:50%; display:inline-block; background:var(--ink-3); }
+.ppdot.site-a { background:var(--f0); } .ppdot.site-b { background:var(--f1); } .ppdot.site-c { background:var(--f2); }
+.ppalt { max-width:90ch; color:var(--ink-2); font-size:14px; }
 .tacticbar { height:7px; background:var(--steel); border-radius:4px; overflow:hidden; }
 .tacticbar i { display:block; height:100%; background:var(--f0); border-radius:4px; }
 .stacked { margin-top:12px; }
@@ -1593,6 +1705,7 @@ h2 { font:600 clamp(24px,2.6vw,30px)/1.15 var(--head); letter-spacing:-.015em; m
   .lineup-row { grid-template-columns:30px minmax(0,1fr); gap:6px 10px; }
   .lineup-row .share, .lineup-row .when, .lineup-row .vod { grid-column:2; }
   .formation-row, .sitehit-row { grid-template-columns:minmax(0,1fr); gap:4px; padding:8px 0; }
+  .sitehit-row .afterplant { grid-column:1; }
   .oprow, .oprow.spot-row { grid-template-columns:minmax(0,1fr); } .head { flex-direction:column; } }
 @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 @media print {
@@ -1956,6 +2069,9 @@ def facts(r: Report) -> dict:
                          f"({site['share']:.0%}); median {utility.clock(site['t_med'])} after the buy phase "
                          f"across {site['plants']} plants; won {site['won']} of {site['plants']}. By buy: {by_buy}."
                          + post_text)
+            after = site.get("after", post.get("after") if post is not None else None)
+            if after is not None:
+                lines.append(f"[A{n}] {_afterplant_text(after)}")
         no_plant = r.site_hits["without"]
         no_plant_rate = no_plant["won"] / no_plant["rounds"] if no_plant["rounds"] else 0
         by_buy = "; ".join(f"{buy} {counts[0]} of {counts[1]} rounds" for buy, counts in no_plant.get("by_buy", {}).items())
@@ -2006,6 +2122,8 @@ def facts(r: Report) -> dict:
                         f"median plant time {utility.clock(site['t_med'])}; no league figure (0 of 0)")
             row_text += (f"; with {utility.RETAKE_ALIVE}+ alive: won {high['won']} of {high['rounds']}; "
                          f"with {utility.RETAKE_ALIVE - 1} or fewer: won {low['won']} of {low['rounds']}.")
+            if site.get("retake_setup") is not None:
+                row_text += " " + _retake_setup_text(site["retake_setup"])
             retake_possessive = "Our" if r.self_scout else "Their"
             call_text = (f"{retake_possessive} {site['zone']} retake: {site['won']} of {site['plants']}, {relation} "
                          f"the league's {league['share']:.0%}." if league["total"] else
@@ -2013,6 +2131,9 @@ def facts(r: Report) -> dict:
             lines.append(f"[R{n}] {site['zone']} · {row_text} {call_text}")
         no_plant = r.post_plant.get("no_plant", {"rounds": 0, "won": 0})
         lines.append(f"[R0] No plant: won {no_plant['won']} of {no_plant['rounds']}.")
+    position_map = (r.post_plant or {}).get("position_map")
+    if position_map is not None:
+        lines.append(_position_map_alt(position_map, r.side))
     if r.duels is not None:
         lines.extend(_first_duels_facts(r))
         league = r.duels.get("league", {})
@@ -2115,6 +2236,7 @@ def render(r: Report, floor_href: str | None = None, embedded: bool = False, met
 {_formation_section(r)}
 {_retakes_section(r)}
 {_site_hits_section(r)}
+{_pp_map(r, href, box, r.side)}
 {_executes_section(r)}
 {_first_duels_section(r)}
 {_ultimates_section(r)}
@@ -2317,6 +2439,33 @@ def _team_anti_strat_sections(map_name: str, side: str, pr: pd.DataFrame, league
         post_data = utility.post_plant(own_rounds, plants, kills, map_name, side, defuses, league_context)
     ultimate_data = utility.ultimates(own_casts, pr, plants, map_name, utility.player_names(), side,
                                       recorded_agents)
+    if post_data is not None:
+        position_data = utility.plant_positions(map_name)
+        player_keys = [key for key in ("series_id", "game_id", "round", "player_id")
+                       if key in position_data and key in pr]
+        if player_keys:
+            position_data = position_data.merge(pr[player_keys].drop_duplicates(), on=player_keys, how="inner")
+        else:
+            position_data = position_data.iloc[0:0].copy()
+        if side == "attacker" and not roster:
+            measured = utility.after_plant(position_data, own_plants, own_rounds, map_name)
+            by_site = {row["zone"]: row for row in measured["sites"]}
+            for site in post_data.get("sites", []):
+                if site["zone"] in by_site:
+                    site["after"] = by_site[site["zone"]]
+        elif side == "defender":
+            measured = utility.retake_setup(position_data, plants, own_rounds, map_name)
+            by_site = {row["zone"]: row for row in measured["sites"]}
+            for site in post_data.get("sites", []):
+                if site["zone"] in by_site:
+                    site["retake_setup"] = by_site[site["zone"]]
+        else:
+            measured = None
+        if measured is not None:
+            post_data["position_map"] = {
+                "callouts": measured["map"], "measured": measured["map_measured"],
+                "missing": measured["map_missing"], "plants": measured["map_plants"],
+            }
     return execute_data, post_data, ultimate_data
 
 
@@ -2554,6 +2703,11 @@ def team_report(team: str, map_name: str, before: str | None = None, after: str 
     duel_data, pistol_data = _team_review_sections(map_name, team_id, side, set(pr.series_id.astype(str)), pr)
     execute_data, post_plant_data, ultimate_data = _team_anti_strat_sections(
         map_name, side, pr, league_round_pr, team_id=team_id, series=set(pr.series_id.astype(str)))
+    if site_hit_data is not None and side == "attacker" and post_plant_data is not None:
+        after_by_site = {row["zone"]: row.get("after") for row in post_plant_data.get("sites", [])}
+        for site in site_hit_data.get("sites", []):
+            if after_by_site.get(site["zone"]) is not None:
+                site["after"] = after_by_site[site["zone"]]
     if side == "attacker":
         setup_head = lead
         lead, _ = _attack_lead(name, map_name, site_hit_data or {}, self_scout)

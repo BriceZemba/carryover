@@ -205,8 +205,11 @@ def test_anti_strat_facts_have_citation_tags_and_rendered_sections(monkeypatch, 
         post_plant={"sites": [{"zone": "C", "plants": 5, "won": 3, "total_rounds": 5,
                                "defuses": 0, "t_med": 50, "alive_threshold": 4,
                                "alive_high": {"rounds": 3, "won": 2}, "alive_low": {"rounds": 2, "won": 1},
-                               "league": {"won": 1, "total": 2, "share": 0.5}}],
-                    "no_plant": {"rounds": 1, "won": 1}},
+                               "league": {"won": 1, "total": 2, "share": 0.5},
+                               "after": {"zone": "C", "plants": 5, "measured": 4, "missing": 1,
+                                         "mean_alive": 3.25, "callouts": [{"name": "C Mound", "rounds": 3}]}}],
+                    "no_plant": {"rounds": 1, "won": 1},
+                    "position_map": {"callouts": [], "measured": 4, "missing": 1, "plants": 5}},
         site_hits={"total": 5, "sites": [{"zone": "C", "plants": 5, "share": 1.0, "t_med": 50,
                                            "won": 3, "by_buy": {}}],
                    "without": {"rounds": 0, "won": 0, "share": 0.0, "by_buy": {}}},
@@ -230,6 +233,8 @@ def test_anti_strat_facts_have_citation_tags_and_rendered_sections(monkeypatch, 
     assert any(line.startswith("[U1]") for line in facts["lines"])
     assert any(line.startswith("[H1]") and "league 50% won after a plant here (1 of 2)" in line
                for line in facts["lines"])
+    assert any(line.startswith("[A1]") and "3.2 attackers alive" in line for line in facts["lines"])
+    assert 'class="plant-position-map"' in page and 'class="ppalt"' in page
 
     defense = scout.Report(
         kicker="Opponent scouting", title="Team X", subtitle="Lotus defense", map_name="lotus",
@@ -256,6 +261,13 @@ def test_anti_strat_facts_have_citation_tags_and_rendered_sections(monkeypatch, 
     checker = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(checker)
     assert checker.problems(tmp_path) == []
+    (folder / "x.html").write_text(
+        page.replace('<section class="plant-position-map">',
+                     '<section class="plant-position-map"><i data-player="p" data-x="12"></i>'),
+        encoding="utf-8",
+    )
+    assert any("plant-position map contains raw position records" in problem
+               for problem in checker.problems(tmp_path))
 
 
 def test_site_guard_rejects_unscoped_execute_percent_and_causal_win_wording(tmp_path):

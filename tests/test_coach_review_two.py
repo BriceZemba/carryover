@@ -227,6 +227,7 @@ def test_site_guard_checks_reasons_facts_tags_and_counter_wording(tmp_path):
         '<section class="formations"><h2>Where the five stand at 0:10</h2>'
         '<p data-tag="F6">between 0:10 and 0:30</p></section>'
         '<section class="retakes"><p data-tag="R0">No plant: won 1 of 1</p></section>'
+        '<section class="plant-position-map"><p class="ppalt">No repeated callouts.</p></section>'
         '<section class="ultimates"></section><section class="firstduels"></section>'
         '<section class="pistols"></section><div class="row fam0 layer-own" data-tag="1" data-n="1">'
         '<div class="reason">Their own: no league setup listed</div><div class="counter">Clear it with utility.</div></div>'
