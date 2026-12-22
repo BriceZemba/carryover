@@ -950,7 +950,7 @@ def _site_hits_section(r: Report) -> str:
         rows.append(f'<div class="sitehit-row" data-tag="H{i}" data-zone="{html.escape(site["zone"])}" data-sitebuy="{buy_data}">'
                     f'<b>[H{i}] {html.escape(name)}</b>'
                     f'<span class="site-count">{site["plants"]} of {total} attack rounds with a plant here ({site["share"]:.0%})</span>'
-                    f'<span class="site-result">Median {utility.clock(site["t_med"])} after the buy phase across {site["plants"]} plants · '
+                    f'<span class="site-result">Median {utility.clock(site["t_med"])} after the buy phase across {_count(site["plants"], "plant")} · '
                     f'won {site["won"]} of {site["plants"]} ({win_rate:.0%})</span>{post_line}{after_line}</div>')
     without = data["without"]
     share = without["rounds"] / total
@@ -1117,7 +1117,7 @@ def _executes_section(r: Report) -> str:
               '<p class="plain">Full buys and forces, 25 s before each plant; the Buy filter does not apply here. '
               'Casts show where the caster stood, not where the utility landed.</p>']
     for site in data.get("too_few", []):
-        pieces.append(f'<p class="plain execute-small">{html.escape(site["zone"])}: {site["plants"]} plants, '
+        pieces.append(f'<p class="plain execute-small">{html.escape(site["zone"])}: {_count(site["plants"], "plant")}, '
                       'too few to read an execute.</p>')
     for n, site in enumerate(data.get("sites", []), 1):
         pairs = []
@@ -2362,7 +2362,7 @@ def facts(r: Report) -> dict:
                              f"{low['rounds']}; {_league_after_plant(post['league'])}.")
             lines.append(f"[H{n}] {site['zone']} plant: {site['plants']} of {total} attack rounds "
                          f"({site['share']:.0%}); median {utility.clock(site['t_med'])} after the buy phase "
-                         f"across {site['plants']} plants; won {site['won']} of {site['plants']}. By buy: {by_buy}."
+                         f"across {_count(site['plants'], 'plant')}; won {site['won']} of {site['plants']}. By buy: {by_buy}."
                          + post_text)
             after = site.get("after", post.get("after") if post is not None else None)
             if after is not None:
@@ -2375,7 +2375,7 @@ def facts(r: Report) -> dict:
     lines.extend(_site_call_facts(r))
     if r.executes is not None:
         for site in r.executes.get("too_few", []):
-            lines.append(f"{site['zone']}: {site['plants']} plants, too few to read an execute.")
+            lines.append(f"{site['zone']}: {_count(site['plants'], 'plant')}, too few to read an execute.")
         for n, site in enumerate(r.executes.get("sites", []), 1):
             pairs = []
             for pair in site.get("pairs", []):
