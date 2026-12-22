@@ -29,7 +29,7 @@ MIN_ROUNDS = 20         # rounds on a map and side before a report is listed
 SIDES = {"defender": "defense", "attacker": "attack"}
 MIN_FLOOR_CELLS = 8000  # maps with too few positions on record for a whole floor plan (Summit, new in 2026) are left out
 LINEUP_KEEP = 4         # a series belongs to the current lineup when it has at least 4 of its 5 latest players
-CASE = "roster-3429-2026-07-13-lotus-agents"  # opened by default: the Cloud9 GC case study
+CASE = "roster-52324-2026-02-21-haven-agents"  # opened by default: FlyQuest Red's new roster, the lead example
 SELF_TEAMS = {"79": "Cloud9", "3429": "Cloud9 GC"}  # self-scouting: Cloud9's own teams, on their latest lineup
 
 
@@ -286,18 +286,21 @@ def judges_page() -> str:
 Placement). It shows where an opponent sets its utility on each map and side, who holds the Operator, and, for a team that
 has just changed players, how far each habit can be trusted. Nothing to install: every page below is live.</p>
 
-<h2>Four things to try</h2>
+<h2>Five things to try</h2>
 <ol class="try">
-  <li><a href="./#team-3429-haven">1. An established team: Cloud9 GC, Haven, defense</a>Read the sentence at the top, then
-  hover marker 1 on the map: the matching row lights up, with its counter idea underneath. Press <b>Full screen</b> above
-  the map for a larger view.</li>
-  <li><a href="./#team-53005-split">2. The Operator: Team Liquid Visa, Split, defense</a>Scroll to <b>Operator on
+  <li><a href="./#roster-52324-2026-02-21-haven-agents">1. A new roster: FlyQuest Red, Haven, defense</a>Built only from
+  the players' matches on their previous teams before 21 February 2026, with the agents of the roster's first match. Look
+  for Killjoy's Alarmbot at B Site, tagged <b>Their own</b>, then scroll to <b>Checked against what FlyQuest Red then
+  did</b> and <b>How far to trust it</b>.</li>
+  <li><a href="./#team-52324-haven">2. The same team, months later: FlyQuest Red, Haven, defense</a>What they really played.
+  The Alarmbot is back at B Site: open <b>Rounds to check on VOD</b> under it and find 20 July 2026, against Cloud9 GC.</li>
+  <li><a href="./#team-3429-lotus-attack">3. Which site follows: Cloud9 GC, Lotus, attack</a>Scroll to <b>What follows:
+  signals and the site</b>: with four or more attackers at C twenty seconds in, C was planted in 12 of 14 rounds. The bar counts every
+  round, the ones without a plant too, and the row says what to expect in a new match.</li>
+  <li><a href="./#team-53005-split">4. The Operator: Team Liquid Visa, Split, defense</a>Scroll to <b>Operator on
   defense</b>: the sentence under the title says who holds it and when the kills come (first 20 s, 20 to 40 s, after
   40 s); below are opening kills and the angles drawn as arrows between named locations.</li>
-  <li><a href="./#roster-3429-2026-07-13-lotus-agents">3. A new roster: Cloud9 GC, Lotus</a>Built
-  only from the players' matches on their previous teams before 13 July 2026, with the agents of the roster's first match. Scroll to <b>Checked against what Cloud9 GC
-  then did</b> and <b>How far to trust it</b>.</li>
-  <li><a href="./#self-3429-haven">4. Scout Cloud9 itself: Cloud9 GC, Haven, defense</a>The same report on our own
+  <li><a href="./#self-3429-haven">5. Scout Cloud9 itself: Cloud9 GC, Haven, defense</a>The same report on our own
   matches, read as an opponent's analyst would. The higher a share, the more predictable we are; each set-up lists what an
   opponent may try, and <b>Rounds to check on VOD</b> gives the matches and round numbers to review.</li>
 </ol>
@@ -346,12 +349,12 @@ has just changed players, how far each habit can be trusted. Nothing to install:
 <table>
   <tr><th>Criterion</th><th>Where to look</th></tr>
   <tr><td>Technological implementation</td><td>The code repository: a pipeline from the official GRID feeds to 1,261 reports,
-  144 tests (142 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog, which says what each tool did (Claude Code wrote most
+  276 tests (259 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog, which says what each tool did (Claude Code wrote most
   of the code before 16 December; Junie the tests and, since then, the code changes).</td></tr>
   <tr><td>Design</td><td>This site: one flow from the opponent to a printable brief, filters, full-screen map, light and dark
   themes, phone layout.</td></tr>
   <tr><td>Potential impact</td><td>Most 2027 rosters changed players: of the eight VCT Americas partner teams, only one kept
-  its 2026 five. Try the third example above, then <a href="method.html">How the tactical numbers are made</a>.</td></tr>
+  its 2026 five. Try the first example above, then <a href="method.html">How the tactical numbers are made</a>.</td></tr>
   <tr><td>Quality of the idea</td><td>Trust figures measured on real roster changes, and the split between league standards
   and what is specific to the opponent.</td></tr>
   <tr><td>Presentation</td><td>The demo video and the repository's README.</td></tr>
@@ -363,7 +366,9 @@ has just changed players, how far each habit can be trusted. Nothing to install:
   match the official scores in 2,080 of 2,081 games.</li>
   <li>A backtest on 35 teams reshuffled in 2026: with the agents of the roster's first match on the map, 77% of the players'
   "their own" set-ups were used again in its later matches on defense (37 of 48), 62% on attack (13 of 21). Before any
-  match, 40% and 20%, because players often switch agents after a move.</li>
+  match, 41% and 19%, because players often switch agents after a move.</li>
+  <li>Site calls chosen on a team's earlier matches and counted on its later ones: the called site followed in 57% of the
+  rounds with a position signal (2,062 of 3,600), against 34% for that site in all their rounds.</li>
   <li>The full method: <a href="method.html">How the tactical numbers are made</a>.</li>
 </ul>
 
