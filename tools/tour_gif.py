@@ -70,7 +70,10 @@ def record(url: str, report: str) -> list[tuple[Image.Image, int]]:
         snap("2", "The report opens on what to expect: their habit, with its numbers", 3000)
 
         frame = page.frame_locator("#report")
-        page.evaluate("window.scrollBy(0, 600)")
+        to_filters = """() => { const f = document.getElementById('report');
+            const el = f.contentDocument.querySelector('.filters');
+            window.scrollBy(0, f.getBoundingClientRect().top + el.getBoundingClientRect().top - 80); }"""  # below the sticky bar
+        page.evaluate(to_filters)
         frame.locator('.spot[data-n="2"] .disc').hover(force=True)
         snap("2", "Coloured: their set-ups. Red tag: other teams rarely set it there", 3000)
 
@@ -79,13 +82,13 @@ def record(url: str, report: str) -> list[tuple[Image.Image, int]]:
 
         frame.locator('.list .row[data-n="1"] details.vod summary').click()
         frame.locator('.grid > .list').first.evaluate(
-            "l => { const r = l.querySelector('.row[data-n=\"1\"]'); l.scrollTop = r.offsetTop - l.offsetTop - 40; }")
+            "l => { const d = l.querySelector('.row[data-n=\"1\"] details.vod');"
+            " l.scrollTop += d.getBoundingClientRect().bottom - l.getBoundingClientRect().bottom + 50; }")
+        page.evaluate(to_filters)
         snap("3", "Rounds to check on VOD: the games and round numbers", 3000)
 
         frame.locator('select[data-f="patch"]').select_option(index=1)
-        page.evaluate("""() => { const f = document.getElementById('report');
-            const el = f.contentDocument.querySelector('.filters');
-            window.scrollBy(0, f.getBoundingClientRect().top + el.getBoundingClientRect().top - 20); }""")
+        page.evaluate(to_filters)
         snap("3", "Filter by player, agent, composition or patch: shares recount", 3000)
 
         op = frame.locator("h2", has_text="Operator")
@@ -120,7 +123,7 @@ def main() -> None:
     ap.add_argument("--report", default="team-3429-lotus.html", help="report shown printed (Cloud9 GC, Lotus)")
     a = ap.parse_args()
     frames = record(a.url, a.report)
-    imgs = [f.quantize(colors=128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for f, _ in frames]
+    imgs = [f.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for f, _ in frames]
     imgs[0].save(OUT, save_all=True, append_images=imgs[1:], duration=[ms for _, ms in frames], loop=0, optimize=True)
     print(OUT, f"{OUT.stat().st_size / 1e6:.1f} MB, {len(imgs)} frames")
 
