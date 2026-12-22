@@ -29,8 +29,8 @@ def test_setup_reasons_explain_distance_wall_match_and_use_league_names(monkeypa
 
     assert item.layer == "standard"
     assert item.reference is far and item.distance_m == 5
-    assert item.reason == ("Standard: 5 m from the league's usual Shear at A Stairs, set in 18% of league rounds (18 of 100); "
-                           "league at this exact spot 13%")
+    assert item.reason == ("Standard: 5 m from the league's usual Shear at A Stairs; "
+                           "league uses it in 18% of rounds there (18 of 100 rounds)")
     assert "A Stairs" in row and "C Site" not in row
     assert item.spot.x == 1000
 
@@ -40,8 +40,8 @@ def test_setup_reasons_explain_distance_wall_match_and_use_league_names(monkeypa
     wall_item = scout._items([wall], [league_wall], pd.DataFrame(), pd.DataFrame())[0]
 
     assert wall_item.layer == "standard"
-    assert "same wall as the league's at B Main, 9 m and 6° apart" in wall_item.reason
-    assert "set in 15% of league rounds (3 of 20)" in wall_item.reason
+    assert "its line runs 1 m from the league's wall at B Main, aim 6 degrees apart" in wall_item.reason
+    assert "league uses it in 15% of rounds there (3 of 20 rounds)" in wall_item.reason
     assert scout._display_spot(wall_item).callout == "B Main"
     assert scout._display_spot(wall_item).x == wall.x
 
@@ -124,7 +124,8 @@ def test_zero_operator_threshold_does_not_count_teams_without_a_holder():
 
     reference = scout._op_reference(profile, "attacker")
 
-    assert "2 of 3 teams have one at 0% or more" in reference
+    assert "Other teams' main Operator player holds it in a median 8% of attack rounds here across 3 teams." == reference
+    assert "at 0% or more" not in reference
 
 
 def test_rotation_counts_site_to_site_only_and_reports_top_moves():

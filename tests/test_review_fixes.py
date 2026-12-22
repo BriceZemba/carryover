@@ -210,7 +210,7 @@ def test_pistol_followups_include_round_two_after_a_lost_pistol():
     report = scout.Report("Opponent scouting", "X", "Lotus", "lotus", [], [], [], "", "",
                           side="attacker", pistol=sequence)
     assert "Pistol and the two rounds after" in scout._pistol_section(report)
-    assert "[P2] After a won pistol" in "\n".join(scout.facts(report)["lines"])
+    assert "[P2] Round 2 after a won pistol" in "\n".join(scout.facts(report)["lines"])
 
 
 def test_site_hits_keep_buy_specific_counts_for_filtering(monkeypatch):
@@ -237,7 +237,7 @@ def test_counter_and_outcome_wording_for_attack_spawn_and_missing_control():
     spawn = _spot(ability="shear")
     spawn.callout = "Attacker Spawn"
     flank = scout._counter(spawn, "attacker")
-    assert flank == "It watches the flank at Attacker Spawn: do not lurk through it alone; clear it with utility or two players (10 of 20 rounds with Viper)."
+    assert flank == "It watches the flank at Attacker Spawn: do not flank through it alone; clear it with utility or two players (10 of 20 rounds with Viper)."
     assert "rotat" not in flank.casefold()
     assert scout._outcome_text((8, 8, 0, 0)) == "used in every round: nothing to compare"
     assert scout._outcome_text((12, 20, 2, 7)) == "too few rounds without it to compare"

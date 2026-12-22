@@ -113,7 +113,8 @@ def test_a_round_with_nobody_alive_counts_as_zero_not_missing(monkeypatch):
 
     assert (site["measured"], site["missing"], site["nobody"]) == (2, 1, 1)
     assert site["mean_alive"] == 1.0
-    assert "1.0 defenders alive on average at the plant; nobody alive in 1;" in scout._retake_setup_text(site)
+    assert "1.0 defenders alive on average at the plant; at least one already" in scout._retake_setup_text(site)
+    assert "nobody alive in" not in scout._retake_setup_text(site).casefold()
 
 
 def test_position_lines_are_tagged_and_explain_missing_snapshots(monkeypatch):

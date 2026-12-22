@@ -32,7 +32,7 @@ def _site_checker():
 
 def test_thrown_allowlist_and_family_legend_are_complete():
     expected = {
-        "omen": ("dark-cover", "paranoia"),
+        "omen": ("paranoia",),
         "viper": ("poison-cloud", "snake-bite"),
         "jett": ("cloudburst",),
         "breach": ("flashpoint", "fault-line", "aftershock"),
@@ -66,7 +66,7 @@ def test_lineups_cluster_position_and_direction_and_ignore_out_of_window_casts(m
     ]:
         radians = math.radians(angle)
         rows.append({"series_id": "s", "game_id": "g", "round": round_number, "player_id": "p",
-                     "agent": "omen", "ability": "dark-cover", "x": x, "y": 1000,
+                     "agent": "omen", "ability": "paranoia", "x": x, "y": 1000,
                      "view_x": math.cos(radians), "view_y": math.sin(radians), "t": t})
     casts = pd.DataFrame(rows)
     casts.attrs.update(map="synthetic", side="defender")

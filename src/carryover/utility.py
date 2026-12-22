@@ -36,7 +36,7 @@ PLACEABLE = {
 }
 # Abilities aimed along the caster's view direction. These are shown as a cast spot and an arrow, never a landing.
 THROWN = {
-    "omen": ("dark-cover", "paranoia"),
+    "omen": ("paranoia",),
     "viper": ("poison-cloud", "snake-bite"),
     "jett": ("cloudburst",),
     "breach": ("flashpoint", "fault-line", "aftershock"),
@@ -51,7 +51,7 @@ THROWN = {
     "gekko": ("dizzy",),
 }
 THROWN_FAMILY = {
-    **dict.fromkeys(("dark-cover", "poison-cloud", "cloudburst"), "Smoke or wall"),
+    **dict.fromkeys(("poison-cloud", "cloudburst"), "Smoke or wall"),
     **dict.fromkeys(("paranoia", "flashpoint", "fault-line", "guiding-light", "curveball", "blindside",
                      "flash-drive", "dizzy"), "Flash or stun"),
     **dict.fromkeys(("snake-bite", "aftershock", "shock-bolt", "seize", "frag-ment", "hot-hands",
@@ -69,10 +69,10 @@ TOWARD_MAX = 3000     # game units (30 m)
 ARROW_LEN = 1200      # game units (12 m): direction only, long enough to read beside the marker
 # Three families, so the map needs only three colours (identity is also carried by numbered spots).
 FAMILY = {
-    **dict.fromkeys(("trapwire", "alarmbot", "razorvine", "trademark", "sonic-sensor", "crosscut", "nanoswarm"),
+    **dict.fromkeys(("trapwire", "alarmbot", "razorvine", "trademark", "sonic-sensor", "crosscut", "nanoswarm", "shear"),
                     "Trap or alarm"),
     **dict.fromkeys(("spycam", "turret", "interceptor"), "Camera, turret or device"),
-    **dict.fromkeys(("toxic-screen", "cyber-cage", "barrier-mesh", "barrier-orb", "shear", "chokehold"),
+    **dict.fromkeys(("toxic-screen", "cyber-cage", "barrier-mesh", "barrier-orb", "chokehold"),
                     "Wall, smoke or slow"),
 }
 FAMILIES = ("Trap or alarm", "Camera, turret or device", "Wall, smoke or slow")
@@ -93,6 +93,7 @@ FORMATION_T = 10  # seconds after the buy phase to sample a defender's position
 FORMATION_WINDOW = 5  # seconds either side of FORMATION_T accepted for a formation sample
 ROTATION_T = 30  # seconds after the buy phase for the second defense-position sample
 OP_TEAM_MIN_ROUNDS = 20  # minimum team-rounds for an Operator league reference
+OP_REF_MIN_SHARE = 0.05  # minimum top-holder share before the league threshold count is informative
 EXEC_MIN_PLANTS = 5  # plants at a site needed before an execute pattern is described
 EXEC_WINDOW = 25  # seconds before the plant included in an execute pattern
 EXEC_MIN_SHARE = 0.40  # share of site plants required for an execute ability pair
@@ -104,6 +105,8 @@ PP_MAP_MIN_ROUNDS = 2  # measured rounds required before a callout is marked on 
 PP_TOP = 4  # maximum repeated callouts listed under one plant site
 FORMATION_TOP = 4  # distinct defence formations listed in the report
 FORMATION_STACK = 3  # defenders on one site required to count a round as stacked
+PISTOL_FORM_MIN_ROUNDS = 3  # pistol formation repetitions required before it enters the defense game plan
+PISTOL_FORM_MIN_SHARE = 0.40  # share of pistol rounds required for a game-plan formation line
 TIME_BANDS = [(-1e9, 0, "Buy phase"), (0, 20, "0-20 s"), (20, 40, "20-40 s"), (40, 1e9, "40 s+")]
 PHRASE = {"Buy phase": "before the round starts", "0-20 s": "in the first 20 s", "20-40 s": "between 20 and 40 s",
           "40 s+": "after 40 s"}
@@ -294,7 +297,7 @@ def formations(samples: pd.DataFrame, rounds: pd.DataFrame, map_name: str) -> di
     if "team_id" in rounds and "team_id" in samples:
         round_keys.append("team_id")
     total = len(rounds.drop_duplicates(round_keys))
-    empty = {"total": total, "top": [], "stacked": {"rounds": 0, "won": 0, "total": total}}
+    empty = {"total": total, "top": [], "stacked": {"rounds": 0, "won": 0, "total": total, "by_site": {}}}
     if not total or samples.empty:
         return empty
     data = samples.copy()
@@ -303,8 +306,12 @@ def formations(samples: pd.DataFrame, rounds: pd.DataFrame, map_name: str) -> di
     counts = []
     for key, group in data.groupby(round_keys, dropna=False):
         key = key if isinstance(key, tuple) else (key,)
+        site_counts = {site: int((group.zone == site).sum()) for site in ("A", "B", "C")}
+        stacked_sites = [site for site, count in site_counts.items() if count >= FORMATION_STACK]
+        stacked_site = (max(stacked_sites, key=lambda site: (site_counts[site], -("A", "B", "C").index(site)))
+                        if stacked_sites else "")
         counts.append({**dict(zip(round_keys, key)), "formation": formation_string(group.zone.tolist()),
-                       "stacked": any((group.zone == site).sum() >= FORMATION_STACK for site in ("A", "B", "C"))})
+                       "stacked": bool(stacked_site), "stacked_site": stacked_site})
     per_round = pd.DataFrame(counts).merge(rounds[round_keys + ["won"]].drop_duplicates(round_keys),
                                            on=round_keys, how="left")
     top = []
@@ -314,8 +321,12 @@ def formations(samples: pd.DataFrame, rounds: pd.DataFrame, map_name: str) -> di
                     "won": int(group.won.fillna(False).sum())})
     top.sort(key=lambda row: (-row["rounds"], row["formation"]))
     stacked = per_round[per_round.stacked]
+    by_site = (stacked.stacked_site.value_counts().sort_values(ascending=False).to_dict()
+               if not stacked.empty else {})
+    by_site = {str(site): int(count) for site, count in sorted(by_site.items(), key=lambda row: (-row[1], row[0]))}
     empty["top"] = top[:FORMATION_TOP]
-    empty["stacked"] = {"rounds": len(stacked), "won": int(stacked.won.fillna(False).sum()), "total": total}
+    empty["stacked"] = {"rounds": len(stacked), "won": int(stacked.won.fillna(False).sum()),
+                        "total": total, "by_site": by_site}
     return empty
 
 
@@ -620,26 +631,37 @@ def post_plant(team_rounds_subject: pd.DataFrame, plants: pd.DataFrame, kills: p
         rounds = len(site_plants)
         ids = site_plants[base + ["team_id", "won", "t"]].copy()
         ids["alive"] = _alive_at(ids, kill_data, side)
-        league_planted = league.merge(planted[base + ["zone"]], on=base, how="inner") if not league.empty else league
+        left_out = int((ids.alive == 0).sum()) if side == "defender" else 0
+        retake_ids = ids[ids.alive > 0] if side == "defender" else ids
+        identity = [*base, "team_id"] if "team_id" in retake_ids else base
+        retake_plants = site_plants.merge(retake_ids[identity].drop_duplicates(), on=identity, how="inner")
+        league_planted = (league.merge(planted[base + ["t", "zone"]].drop_duplicates(base), on=base, how="inner")
+                          if not league.empty else league)
         league_planted = league_planted[league_planted.zone.astype(str) == str(site_name)] if not league_planted.empty else league_planted
+        if side == "defender" and not league_planted.empty:
+            league_planted = league_planted.copy()
+            league_planted["alive"] = _alive_at(league_planted[base + ["team_id", "t"]], kill_data, side)
+            league_planted = league_planted[league_planted.alive > 0]
         league_n = len(league_planted[league_identity].drop_duplicates()) if league_identity and not league_planted.empty else 0
         league_won = int(league_planted.drop_duplicates(league_identity).won.fillna(False).sum()) if league_n else 0
         league_rate_data = {"won": league_won, "total": league_n,
                             "share": league_won / league_n if league_n else 0.0}
-        high = ids[ids.alive >= threshold]
-        low = ids[ids.alive < threshold]
+        high = retake_ids[retake_ids.alive >= threshold]
+        low = retake_ids[retake_ids.alive < threshold]
         selected_defuses = pd.DataFrame()
         if not defuse_data.empty and "team_id" in defuse_data:
             selected_defuses = defuse_data.copy()
             if "side" in selected_defuses:
                 selected_defuses = selected_defuses[selected_defuses.side == side]
-            defuse_keys = [*base, "team_id"] if "team_id" in ids else base
-            selected_defuses = selected_defuses.merge(ids[defuse_keys].drop_duplicates(),
+            defuse_keys = [*base, "team_id"] if "team_id" in retake_ids else base
+            selected_defuses = selected_defuses.merge(retake_ids[defuse_keys].drop_duplicates(),
                                                       on=defuse_keys, how="inner")
         output["sites"].append({
             "zone": str(site_name), "plants": rounds, "total_rounds": output["total"],
-            "won": int(ids.won.fillna(False).sum()) if "won" in ids else 0,
-            "defuses": len(selected_defuses), "t_med": float(site_plants.t.median()),
+            "retake_plants": len(retake_ids), "left_out": left_out,
+            "won": int(retake_ids.won.fillna(False).sum()) if "won" in retake_ids else 0,
+            "defuses": len(selected_defuses),
+            "t_med": float(retake_plants.t.median()) if not retake_plants.empty else float(site_plants.t.median()),
             "alive_high": {"rounds": len(high), "won": int(high.won.fillna(False).sum()) if "won" in high else 0},
             "alive_low": {"rounds": len(low), "won": int(low.won.fillna(False).sum()) if "won" in low else 0},
             "alive_threshold": threshold, "league": league_rate_data,
@@ -724,10 +746,24 @@ def after_plant(positions: pd.DataFrame, plants: pd.DataFrame, rounds: pd.DataFr
 
 
 def retake_setup(positions: pd.DataFrame, plants: pd.DataFrame, rounds: pd.DataFrame,
-                 map_name: str) -> dict:
+                 map_name: str, kills: pd.DataFrame | None = None) -> dict:
     """Aggregate defenders' positions at the plant into site-presence and off-site round counts."""
     rows, site_rounds, round_keys = _plant_position_rows(positions, plants, rounds, map_name, 0, "defender")
     output = {"sites": [], "map": [], "map_measured": 0, "map_missing": 0, "map_plants": 0}
+    left_out_by_site = {}
+    if kills is not None and not site_rounds.empty:
+        planted = _plant_events(plants, map_name).drop_duplicates(["series_id", "game_id", "round"])
+        with_time = site_rounds.merge(planted[["series_id", "game_id", "round", "t"]],
+                                      on=["series_id", "game_id", "round"], how="left")
+        with_time["alive"] = _alive_at(with_time[["series_id", "game_id", "round", "team_id", "t"]], kills,
+                                        "defender")
+        left_out = with_time[with_time.alive == 0]
+        if not left_out.empty:
+            left_out_by_site = {str(site): int(count) for site, count in
+                                left_out.groupby("plant_zone").size().items()}
+        site_rounds = with_time[with_time.alive > 0].drop(columns=["t", "alive"])
+        rows = (rows.merge(site_rounds[round_keys].drop_duplicates(), on=round_keys, how="inner")
+                if not rows.empty and not site_rounds.empty else rows.iloc[0:0].copy())
     for site, planted in site_rounds.groupby("plant_zone", sort=True):
         own = rows[rows.plant_zone == site]
         zones = own[round_keys + ["zone"]].drop_duplicates().groupby("zone").size().to_dict()
@@ -735,6 +771,7 @@ def retake_setup(positions: pd.DataFrame, plants: pd.DataFrame, rounds: pd.DataF
         others = [{"zone": str(name), "rounds": int(count)} for name, count in zones.items()]
         others.sort(key=lambda row: (row["zone"] == "other", -row["rounds"], row["zone"]))
         output["sites"].append({"zone": str(site), **_alive_summary(own, planted, round_keys),
+                                "left_out": left_out_by_site.get(str(site), 0),
                                 "on_site": on_site, "others": others})
     return _with_position_map(output, rows, site_rounds, round_keys)
 
@@ -917,8 +954,8 @@ def pistol_sequence(team_rounds_mine: pd.DataFrame) -> dict:
     pistols = (team_rounds_mine[team_rounds_mine["round"].isin(PISTOL_ROUNDS)].drop_duplicates(keys + ["round"])
                if not team_rounds_mine.empty else team_rounds_mine)
     result = {"rounds": len(pistols), "won": int(pistols.won.fillna(False).sum()) if "won" in pistols else 0,
-              "plants": {}, "formations": {}, "after_won": {"rounds": 0, "buys": {}},
-              "after_lost": {"rounds": 0, "buys": {}}}
+              "plants": {}, "formations": {}, "after_won": {"rounds": 0, "buys": {}, "next_rounds": {}},
+              "after_lost": {"rounds": 0, "buys": {}, "next_rounds": {}}}
     if "plant" in pistols:
         result["plants"] = {str(k): int(v) for k, v in pistols.plant.value_counts().items()}
     if "formation" in pistols:
@@ -932,15 +969,19 @@ def pistol_sequence(team_rounds_mine: pd.DataFrame) -> dict:
         selector = team_rounds_mine
         for key in keys:
             selector = selector[selector[key] == getattr(pistol, key)]
-        follow = selector[selector["round"].isin((int(pistol.round) + 1, int(pistol.round) + 2))]
         state = result[outcome]
-        state["rounds"] += len(follow.drop_duplicates("round"))
-        if "buy" in follow:
-            for buy, group in follow.groupby("buy", dropna=False):
-                label = str(buy) if pd.notna(buy) else "unclassified"
-                counts = state["buys"].setdefault(label, [0, 0])
-                counts[0] += len(group.drop_duplicates("round"))
-                counts[1] += int(group.drop_duplicates("round").won.fillna(False).sum())
+        for offset, label in ((1, "2"), (2, "3")):
+            follow = selector[selector["round"] == int(pistol.round) + offset].drop_duplicates("round")
+            summary = state["next_rounds"].setdefault(label, {"rounds": 0, "buys": {}})
+            summary["rounds"] += len(follow)
+            state["rounds"] += len(follow)
+            if "buy" in follow:
+                for buy, group in follow.groupby("buy", dropna=False):
+                    name = str(buy) if pd.notna(buy) and str(buy) else "unclassified"
+                    for target in (state["buys"], summary["buys"]):
+                        counts = target.setdefault(name, [0, 0])
+                        counts[0] += len(group)
+                        counts[1] += int(group.won.fillna(False).sum())
     return result
 
 
@@ -1610,8 +1651,11 @@ def operator_profile(pr: pd.DataFrame, map_name: str, side: str, league_pr: pd.D
             continue
         ops = g[g["primary"] == "operator"]
         mine = kills[kills.player_id == pid]
+        full_ops = int((ops.buy == "full").sum()) if "buy" in ops else 0
+        full_rounds = int((g.buy == "full").sum()) if "buy" in g else 0
         holders.append({"name": str(names.get(pid, pid)), "agents": ops.agent.value_counts().index[:2].tolist(),
-                        "op_rounds": n_op, "rounds": len(g), "kills": len(mine),
+                        "op_rounds": n_op, "rounds": len(g), "full_op_rounds": full_ops,
+                        "full_rounds": full_rounds, "kills": len(mine),
                         "opening": int(mine["opening"].sum()) if "opening" in mine else 0,
                         "t_med": float(mine.t.median()) if len(mine) and "t" in mine else float("nan"),
                         "bands": op_bands(mine.t) if len(mine) and "t" in mine else {}})

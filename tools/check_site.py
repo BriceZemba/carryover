@@ -29,7 +29,7 @@ FUNCTIONS = {"api/ask.js"}  # the only code allowed besides the pages; it holds 
 FACT_KEYS = {"title", "lines"}
 TOOLTIP_KEYS = {"t", "l", "s", "w", "p"}
 MAX_SHAPES_PER_SPOT = 4   # halo, disc or ring, anchor; leader lines are <line>
-MAX_BYTES = 200_000       # a report holds a few dozen set-ups, never event lists
+MAX_BYTES = 240_000       # a report holds a few dozen set-ups, never event lists; the largest (G2 Gozen, Haven, 25 set-ups) is 219 KB
 INDEX_MAX_BYTES = 400_000  # the coach page carries the menu of every report: names, slugs and counts
 
 
@@ -64,6 +64,13 @@ def problems(root: Path) -> list[str]:
                             if f'data-tag="{tag}"' not in page_text:
                                 out.append(f"{rel}: facts tag [{tag}] has no matching report row")
             continue
+        if re.search(r"\bat\s+0%\s+or\s+more\b", text, re.I):
+            out.append(f"{rel}: Operator threshold says 'at 0% or more'")
+        retakes = re.search(r'<section class="retakes">(.*?)</section>', text, re.S)
+        if retakes is not None:
+            for row in re.findall(r'<div class="retake-row"[^>]*>.*?</div>', retakes.group(1), re.S):
+                if re.search(r"nobody alive in", row, re.I):
+                    out.append(f"{rel}: retake row says 'nobody alive in'")
         report_kind = re.search(r'<main data-kind="(team|self|roster)" data-side="(defender|attacker)">', text)
         if report_kind is None:
             out.append(f"{rel}: report kind and side are missing")

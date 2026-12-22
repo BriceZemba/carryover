@@ -304,7 +304,7 @@ def test_formation_summary_top_four_share_and_stacked_rounds():
     assert result["total"] == 5
     assert len(result["top"]) == utility.FORMATION_TOP
     assert result["top"][0] == {"formation": "A2 B1 C1 Mid1", "rounds": 1, "share": 0.2, "won": 1}
-    assert result["stacked"] == {"rounds": 1, "won": 1, "total": 5}
+    assert result["stacked"] == {"rounds": 1, "won": 1, "total": 5, "by_site": {"A": 1}}
 
 
 def test_site_hits_map_plant_zones_time_and_no_plant_win_rate(monkeypatch):
@@ -347,12 +347,12 @@ def test_tactical_sections_and_assistant_facts_are_sample_counted(monkeypatch):
 
     assert "Where the five stand at 0:10" in formation_html
     assert "2 of 5 rounds (40%) · won 1 of 2" in formation_html
-    assert "Stacked: 3+ defenders on one site in 1 of 5 rounds" in formation_html
+    assert "Stacked: 3+ defenders on one site in 1 of 5 (20%)" in formation_html
     assert "Where they hit" in hit_html and "Counts all buy types" not in hit_html
     assert 'data-sitebuy="{}"' in hit_html
     assert "Median 1:15 after the buy phase across 2 plants" in hit_html
     assert "[F1] Formation at 0:10 A2 B2 Mid1: 2 of 5 defense rounds (40%); won 1 of 2." in facts
-    assert "[F5] Stacked at 0:10: 3+ defenders on one site in 1 of 5 defense rounds" in facts
+    assert "[F5] Stacked at 0:10: 3+ defenders on one site in 1 of 5 (20%)" in facts
     assert "[H1] A plant: 2 of 5 attack rounds (40%); median 1:15 after the buy phase across 2 plants" in facts
     assert "[H0] No plant: 1 of 5 attack rounds (20%); won 0 of 1 (0%)." in facts
 

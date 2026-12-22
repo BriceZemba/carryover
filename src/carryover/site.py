@@ -481,7 +481,7 @@ h1 { font:600 clamp(32px,4.6vw,52px)/1.05 var(--head); letter-spacing:-.025em; m
 .howto summary { padding:10px 0; color:var(--ink-2); font-weight:600; cursor:pointer; }
 .steps { list-style:none; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; margin:0 0 22px; padding:0;
   counter-reset:step; }
-.steps li { padding:14px 20px 14px 0; counter-increment:step; display:grid; grid-template-columns:30px minmax(0,1fr); gap:0 10px; }
+.steps li { padding:14px 20px 14px 0; counter-increment:step; display:grid; grid-template-columns:30px minmax(0,1fr); gap:0 10px; align-content:start; }
 .steps li + li { padding-left:20px; border-left:1px solid var(--line); }
 .steps li::before { content:counter(step); width:26px; height:26px; border-radius:50%; background:var(--ink); color:var(--bg);
   display:flex; align-items:center; justify-content:center; font:700 13px var(--head); grid-row:span 2; }
@@ -856,6 +856,7 @@ function load(write = true) {
 }
 $("#report").addEventListener("load", e => {
   const frame = e.currentTarget, d = frame.contentDocument; if (!d) return;
+  d.documentElement.style.scrollbarWidth = "none";  // the frame is as tall as the report: no scrollbar of its own
   const fit = () => { frame.style.height = d.documentElement.scrollHeight + "px"; };
   fit(); new ResizeObserver(fit).observe(d.body);
   if (window.carryoverTheme) window.carryoverTheme();
@@ -1364,6 +1365,8 @@ state = fromSlug(location.hash.slice(1)) || fromSlug(MENU.case) || {mode:"roster
 if (!state.who) state.who = options()[0][0];
 selectAiTab(activeAiTab);
 load(Boolean(location.hash.slice(1)));
+// A copied report link pasted into this same tab changes only the address: open that report.
+addEventListener("hashchange", () => { const s = fromSlug(location.hash.slice(1)); if (s) { state = s; load(); } });
 </script>
 <script>__THEMEJS__</script>
 </body></html>
