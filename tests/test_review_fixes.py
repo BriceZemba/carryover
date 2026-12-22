@@ -8,11 +8,12 @@ import pandas as pd
 from carryover import scout, utility
 
 
-def _spot(*, ability="toxic-screen", x=1000, y=2000, aim=0, plants=None, rounds=10, of_rounds=20):
+def _spot(*, ability="toxic-screen", x=1000, y=2000, aim=0, plants=None, rounds=10, of_rounds=20, without=None):
     return utility.Spot(
         agent="viper", ability=ability, x=x, y=y, rounds=rounds, of_rounds=of_rounds,
         callout="A Site", players=["Viper Player"], bands={"Buy phase": 1.0}, series=4,
         points=np.array([[x, y]]), near="A Site", line_aim=aim, plants=plants or {},
+        plants_without=without or {},
     )
 
 
@@ -36,16 +37,18 @@ def test_attack_headline_uses_site_hits_and_self_scout_voice():
     assert self_lead.startswith("Opponents can see that we plant C in 36 of 76 attack rounds")
 
 
-def test_plant_tell_boundary_and_attack_setup_and_lineup_lines():
+def test_plant_tell_compares_with_and_without_in_setup_and_lineup_lines():
     report = scout.Report(
         kicker="Opponent scouting", title="Team X", subtitle="Lotus attack", map_name="lotus",
-        items=[scout.Item(1, _spot(plants={"C": 6, "A": 2, "no plant": 2}), "own")],
+        items=[scout.Item(1, _spot(plants={"C": 6, "A": 2, "no plant": 2},
+                                   without={"C": 2, "A": 6, "no plant": 2}), "own")],
         agents=[], kpis=[], lead="", lead_note="", side="attacker",
     )
     lineup = utility.Lineup(
         agent="viper", ability="poison-cloud", x=1000, y=2000, angle=0, rounds=10, of_rounds=20,
         t_med=5, callout="A Site", toward="", players=["Viper Player"], series=4,
         points=np.zeros((1, 2)), plants={"C": 5, "A": 3, "no plant": 2},
+        plants_without={"C": 5, "A": 3, "no plant": 2},
     )
     report.lineups = [lineup]
 
@@ -53,11 +56,12 @@ def test_plant_tell_boundary_and_attack_setup_and_lineup_lines():
     lineup_row = scout._lineup_rows(report)
     facts = "\n".join(scout.facts(report)["lines"])
 
-    assert utility.plant_tell({"C": 6, "A": 2, "no plant": 2}) == "C"
-    assert utility.plant_tell({"C": 5, "A": 3, "no plant": 2}) is None
-    assert "Rounds with it: planted C 6, planted A 2, no plant 2 · points to C" in setup_row
-    assert "Rounds with it: planted C 5, planted A 3, no plant 2 · a default, not a tell" in lineup_row
-    assert "Rounds with it: planted C 6" in facts and "Rounds with it: planted C 5" in facts
+    assert ("Rounds with it: planted C 6, planted A 2, no plant 2 · points to C: planted there in 6 of 10 with it, "
+            "2 of 10 without") in setup_row
+    assert "Rounds with it: planted C 5, planted A 3, no plant 2 · no clear tell" in lineup_row
+    assert "points to C: planted there in 6 of 10 with it, 2 of 10 without" in facts
+    assert "Rounds with it: planted C 5, planted A 3, no plant 2 · no clear tell" in facts
+    assert "default, not a tell" not in setup_row + lineup_row + facts
 
 
 def test_spots_carry_plant_zones_from_the_round_context(monkeypatch):
@@ -86,12 +90,13 @@ def test_spots_carry_plant_zones_from_the_round_context(monkeypatch):
 
 
 def test_toxic_screen_counter_uses_plant_pattern_not_crossing_assumption():
-    tell = _spot(plants={"C": 7, "A": 2, "no plant": 1})
-    default = _spot(plants={"C": 5, "A": 3, "no plant": 2})
+    tell = _spot(plants={"C": 7, "A": 2, "no plant": 1}, without={"C": 3, "A": 5, "no plant": 2})
+    default = _spot(plants={"C": 5, "A": 3, "no plant": 2}, without={"C": 4, "A": 4, "no plant": 2})
 
-    assert "Their rounds with it point to C plants" in scout._counter(tell, "attacker")
+    assert ("Their rounds with it point to C: planted there in 7 of 10 with it, 3 of 10 without"
+            in scout._counter(tell, "attacker"))
     assert "expect them to cross behind it" not in scout._counter(tell, "attacker").casefold()
-    assert "default, not a tell" in scout._counter(default, "attacker")
+    assert "no clear tell" in scout._counter(default, "attacker")
 
 
 def test_toxic_screen_is_same_wall_by_position_and_aim_for_shared_own_rule():

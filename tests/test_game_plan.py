@@ -68,10 +68,26 @@ def _attack_report(**changes):
                 "after_won": {"rounds": 4, "buys": {"full": (2, 1)}},
                 "after_lost": {"rounds": 3, "buys": {"force": (2, 1)}}},
         ultimates={"rows": [], "missing": []}, op=_operator(),
+        site_calls=_site_calls(),
     )
     for key, value in changes.items():
         setattr(report, key, value)
     return report
+
+
+def _site_calls():
+    position = {"signal": "position|4|C|20", "kind": "position", "zone": "C", "count": 4, "t": 20, "agent": "",
+                "ability": "", "rounds": 8, "plants": {"C": 6, "no plant": 2}, "k": 6, "share": 0.75,
+                "base_k": 6, "base_share": 0.6, "league": {"k": 6, "n": 10, "share": 0.6, "same_signal": True},
+                "expected": 18 / 28}
+    cast = {"signal": "utility|fade|prowler|C", "kind": "utility", "zone": "C", "count": 0, "t": 0, "agent": "fade",
+            "ability": "prowler", "rounds": 8, "plants": {"C": 6, "A": 1, "no plant": 1}, "k": 6, "share": 0.75,
+            "base_k": 6, "base_share": 0.6, "league": {"k": 5, "n": 10, "share": 0.5, "same_signal": True},
+            "expected": 16 / 28}
+    return {"total": 10, "base": {"C": 6, "A": 2, "no plant": 2}, "calls": [position, cast],
+            "no_call": [{"zone": "A", "plants": 2}], "against": None,
+            "shapes": {"total": 10, "top": [{"formation": "A1 C4", "rounds": 4, "share": 0.4, "won": 3,
+                                             "plants": {"C": 3, "no plant": 1}}]}}
 
 
 def _defense_report(**changes):
@@ -117,12 +133,17 @@ def test_attack_plan_follows_rules_and_skips_empty_execute_and_afterplant():
     plan = scout.game_plan(report)
 
     assert [line["tag"] for line in plan] == ["G1", "G2", "G3", "G4", "G5", "G6"]
-    assert [line["anchor"] for line in plan] == ["sitehits", "executes", "sitehits", "firstduels", "pistols", "operator"]
+    assert [line["anchor"] for line in plan] == ["sitehits", "sitecalls", "sitehits", "firstduels", "pistols", "operator"]
     assert plan[0]["text"] == ("They won 4 of 6 rounds with a plant at C, 1 of 2 at A; 1 of 2 without a plant.")
     assert plan[0]["text"] != report.lead  # the headline above the block already gives the site split
-    assert "Call the C hit" in plan[1]["text"]
+    assert plan[1]["text"].startswith("Site calls: 4+ attackers at C at 0:20: C plant in 6 of 8 rounds (75%), "
+                                      "expect about 64%; Fade's Prowler from C in the first 25 s: C plant in 6 of 8")
+    assert plan[1]["text"].index("4+ attackers") < plan[1]["text"].index("Prowler from C in") \
+        < plan[1]["text"].index("On C hits:")
+    assert "came first" not in plan[1]["text"] and "Call the" not in plan[1]["text"]
     assert "Fade Prowler from C Lobby in 4 of 6, 0:18 before the plant" in plan[1]["text"]
     assert "Omen Paranoia from C Main in 3 of 6, 0:14 before the plant" in plan[1]["text"]
+    assert plan[1]["also"] == [("executes", "How they hit each site")]
     assert "3.2 attackers alive" in plan[2]["text"] and "C Bend in 4" in plan[2]["text"]
     assert "Player A" in plan[3]["text"] and "won 5 of 8, median 0:22" in plan[3]["text"]
     assert plan[4]["text"] == "They won 5 of 7 pistol rounds on this side; planted most often at C (3 of 7)."
@@ -139,8 +160,15 @@ def test_operator_line_requires_share_strictly_above_median():
     report = _attack_report(op=_operator(share=0.4, median=0.4))
 
     assert [line["anchor"] for line in scout.game_plan(report)] == [
-        "sitehits", "executes", "sitehits", "firstduels", "pistols",
+        "sitehits", "sitecalls", "sitehits", "firstduels", "pistols",
     ]
+
+
+def test_attack_plan_without_calls_keeps_the_execute_pairs():
+    plan = scout.game_plan(_attack_report(site_calls={"total": 10, "calls": [], "no_call": [], "against": None}))
+
+    assert plan[1]["anchor"] == "executes"
+    assert plan[1]["text"].startswith("On C hits: Fade Prowler from C Lobby in 4 of 6")
 
 
 def test_defense_retakes_choose_largest_absolute_gap_and_keep_rule_order():
@@ -273,12 +301,14 @@ def test_gameplan_figures_are_all_reused_in_their_linked_section(monkeypatch):
     monkeypatch.setattr(scout, "_uv", lambda _map, x, y: (x, y))
     classes = {"sitehits": "sitehits", "executes": "executes", "firstduels": "firstduels",
                "pistols": "pistols", "operator": "operator", "formations": "formations",
-               "retakes": "retakes", "setups": "list", "ultimates": "ultimates"}
+               "retakes": "retakes", "setups": "list", "ultimates": "ultimates", "sitecalls": "sitecalls"}
 
     for report in (_attack_report(), _defense_report()):
         page = scout.render(report)
         for line in scout.game_plan(report):
-            body = _visible_section(page, classes[line["anchor"]])
+            anchors = [line["anchor"], *(anchor for anchor, _ in line.get("also", []))]
+            assert all(f'href="#{anchor}"' in page for anchor in anchors)
+            body = " ".join(_visible_section(page, classes[anchor]) for anchor in anchors)
             assert body, line["anchor"]
             counts = re.findall(r"\b\d+\s+of\s+\d+\b|\b\d+/\d+\b", line["text"])
             figures = counts + re.findall(r"\b\d+:\d{2}\b|\b\d+%\b|\b\d+\.\d+\b", line["text"])
@@ -323,3 +353,10 @@ def test_site_guard_checks_gameplan_lines_anchors_percentages_and_note(tmp_path)
     problems = checker.problems(tmp_path)
     assert any("no working section anchor" in problem for problem in problems)
     assert any("percentage lacks counts" in problem for problem in problems)
+
+
+def test_own_setup_seen_in_one_series_comes_after_one_that_came_back():
+    once, back = _item("own", _spot(ability="shear", rounds=6, total=10)), _item("own", _spot(rounds=15, total=33))
+    once.spot.series, back.spot.series = 1, 2
+    assert scout._strongest_own([once, back]) is back
+    assert scout._strongest_own([once]) is once

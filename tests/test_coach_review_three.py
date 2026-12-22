@@ -139,8 +139,8 @@ def test_retake_rows_report_exclusions_without_saying_nobody_alive():
     fact = next(line for line in scout.facts(report)["lines"] if line.startswith("[R1]"))
 
     assert "opponents planted in 21 of 71 defense rounds" in section
-    assert "won 9 of 19 (2 plants with no defender alive left out)" in section
-    assert "won 9 of 19 (2 plants with no defender alive left out)" in fact
+    assert "won 9 of 19 (47%; 2 plants with no defender alive left out)" in section
+    assert "won 9 of 19 (47%; 2 plants with no defender alive left out)" in fact
     assert "nobody alive in" not in section.casefold()
 
 
@@ -178,8 +178,8 @@ def test_pistol_reports_tied_plant_zones_and_separates_round_two_and_three():
     sequence = utility.pistol_sequence(rounds)
     won = scout._pistol_text(sequence, "after_won")
 
-    assert "Round 2 after a won pistol: full buys in 1 of 1 next rounds and won 1 of 1" in won
-    assert "round 3: ecos in 1 of 1 next rounds and won 0 of 1" in won
+    assert "Round 2 after a won pistol: full buys in 1 of 1 (won 1)" in won
+    assert "round 3: ecos in 1 of 1 (won 0)" in won
 
     data = {"rounds": 7, "won": 5, "plants": {"A": 3, "C": 3, "no plant": 1},
             "formations": {}, "most_sites": {}, "after_won": sequence["after_won"],
@@ -286,3 +286,15 @@ def test_site_guard_rejects_zero_percent_threshold_and_nobody_alive_retake_row(t
 
     assert any("0% or more" in problem for problem in problems)
     assert any("nobody alive in" in problem for problem in problems)
+
+def test_retake_result_reads_right_for_one_plant_and_for_no_retake():
+    assert (scout._retake_result_text({"plants": 26, "retake_plants": 25, "left_out": 1, "won": 7})
+            == "won 7 of 25 (28%; 1 plant with no defender alive left out)")
+    assert (scout._retake_result_text({"plants": 2, "retake_plants": 0, "left_out": 2, "won": 0})
+            == "no defender was alive at the 2 plants")
+    assert scout._retake_result_text({"plants": 4, "won": 1}) == "won 1 of 4 (25%)"
+
+
+def test_pistol_plants_with_an_unknown_site_never_lead_the_line():
+    assert scout._pistol_plant_text({"rounds": 5, "plants": {"other": 3, "A": 2}})[1] == ""
+    assert scout._pistol_plant_text({"rounds": 5, "plants": {"no plant": 5}})[1] == ""

@@ -79,7 +79,19 @@ FAMILIES = ("Trap or alarm", "Camera, turret or device", "Wall, smoke or slow")
 SPOT_RADIUS = 300      # game units (3 m)
 MIN_SPOT_ROUNDS = 3
 OWN_MAX_LEAGUE = 0.20
-ATTACK_TELL = 0.60  # share of rounds with a set-up needed before its plant pattern is a tell
+TELL_MIN_ROUNDS = 8  # rounds both with and without a set-up before its plant sites are compared
+TELL_MIN_DIFF = 0.20  # difference in a site's plant share, with versus without, that makes a tell
+SIGNAL_TIMES = (10, 20, 30)  # seconds after the buy phase at which attacker positions are read for site signals
+SIGNAL_COUNTS = (3, 4)  # attackers in one zone that make a position signal (3+ and 4+)
+SIGNAL_SAMPLE_GAP = 5  # a position sample counts only when taken at least this many seconds before the plant
+SIGNAL_SAMPLE_TOL = 0.5  # a position sample must be taken at the signal time itself (no fallback to 0:15 for 0:20)
+SIGNAL_CAST_WINDOW = 25  # utility signals use casts in the first 25 s after the buy phase
+SIGNAL_CAST_GAP = 8  # a utility signal's cast counts only when at least this many seconds before the plant
+SIGNAL_SITES = ("A", "B", "C")  # zones that can be planted, so a signal can point to them
+CALL_MIN_ROUNDS = 8  # rounds with a signal before it can be a site call
+CALL_MIN_SHARE = 0.50  # share of the signal's rounds that must end with a plant at its site
+CALL_MIN_LIFT = 0.15  # the site must follow the signal this much more often than in all the team's rounds
+CALL_PRIOR = 20  # league rounds of weight in the expected share: (k + 20 * league) / (n + 20)
 WALL_SAME_M = 15  # Toxic Screens within this many metres can represent the same wall
 WALL_SAME_DEG = 20  # Toxic Screen aim directions within this many degrees represent the same wall
 WALL_LINES = ("toxic-screen",)  # abilities whose cast position and aim describe a line
@@ -219,9 +231,14 @@ def round_context(rounds: pd.DataFrame, map_name: str) -> pd.DataFrame:
     return rounds.merge(team[join + additions].drop_duplicates(join), on=join, how="left")
 
 
-@lru_cache(maxsize=16)
 def defender_samples(map_name: str, sample_t: int = FORMATION_T) -> pd.DataFrame:
     """One nearest position sample per defender-round, within the formation window after freeze-end."""
+    return side_samples(map_name, sample_t, "defender")
+
+
+@lru_cache(maxsize=24)
+def side_samples(map_name: str, sample_t: int = FORMATION_T, side: str = "defender") -> pd.DataFrame:
+    """One nearest position sample per player-round on one side, within the formation window after freeze-end."""
     q = f"""
         select series_id, game_id, round, player_id, team_id, side, agent, t, x, y
           from (
@@ -231,12 +248,12 @@ def defender_samples(map_name: str, sample_t: int = FORMATION_T) -> pd.DataFrame
                                       order by abs(s.t - ?) asc, s.t asc) as sample_rank
               from {habits._src('samples')} s
               join {habits._src('player_rounds')} pr using (series_id, game_id, round, player_id)
-             where pr.map = ? and pr.side = 'defender' and s.t between ? and ?
+             where pr.map = ? and pr.side = ? and s.t between ? and ?
                and s.x is not null and s.y is not null
           ) candidates
          where sample_rank = 1
     """
-    return habits._con().execute(q, [sample_t, map_name, sample_t - FORMATION_WINDOW,
+    return habits._con().execute(q, [sample_t, map_name, side, sample_t - FORMATION_WINDOW,
                                      sample_t + FORMATION_WINDOW]).df()
 
 
@@ -292,7 +309,9 @@ def rotations(early: pd.DataFrame, late: pd.DataFrame, rounds: pd.DataFrame, map
 
 
 def formations(samples: pd.DataFrame, rounds: pd.DataFrame, map_name: str) -> dict:
-    """Summarize common sampled defense shapes and rounds with three or more defenders on one site."""
+    """Summarize common sampled shapes and rounds with three or more players on one site.
+
+    When the rounds carry a plant column (attack), each shape also counts the plant zones that followed it."""
     round_keys = ["series_id", "game_id", "round"]
     if "team_id" in rounds and "team_id" in samples:
         round_keys.append("team_id")
@@ -312,13 +331,16 @@ def formations(samples: pd.DataFrame, rounds: pd.DataFrame, map_name: str) -> di
                         if stacked_sites else "")
         counts.append({**dict(zip(round_keys, key)), "formation": formation_string(group.zone.tolist()),
                        "stacked": bool(stacked_site), "stacked_site": stacked_site})
-    per_round = pd.DataFrame(counts).merge(rounds[round_keys + ["won"]].drop_duplicates(round_keys),
+    extra = ["plant"] if "plant" in rounds else []
+    per_round = pd.DataFrame(counts).merge(rounds[round_keys + ["won", *extra]].drop_duplicates(round_keys),
                                            on=round_keys, how="left")
     top = []
     for name, group in per_round.groupby("formation"):
         n = len(group)
-        top.append({"formation": name, "rounds": n, "share": n / total,
-                    "won": int(group.won.fillna(False).sum())})
+        row = {"formation": name, "rounds": n, "share": n / total, "won": int(group.won.fillna(False).sum())}
+        if extra:  # attack shapes: what was planted after each
+            row["plants"] = {str(k): int(v) for k, v in group.plant.fillna("no plant").value_counts().items()}
+        top.append(row)
     top.sort(key=lambda row: (-row["rounds"], row["formation"]))
     stacked = per_round[per_round.stacked]
     by_site = (stacked.stacked_site.value_counts().sort_values(ascending=False).to_dict()
@@ -936,16 +958,232 @@ def plant_counts(rounds: pd.DataFrame, used_rounds: pd.DataFrame) -> dict[str, i
     return {str(k): int(v) for k, v in selected.plant.fillna("no plant").value_counts().items()}
 
 
-def plant_tell(counts: dict[str, int]) -> str | None:
-    """Return the dominant plant zone only when it holds ATTACK_TELL of the set-up rounds."""
-    total = sum(counts.values())
+def _plants_without(rounds: pd.DataFrame, agent_rounds: pd.DataFrame, used_rounds: pd.DataFrame,
+                    keys: list[str]) -> dict[str, int]:
+    """Plant zones in the agent's rounds that did not have the set-up or lineup."""
+    if "plant" not in rounds or agent_rounds.empty:
+        return {}
+    keys = [key for key in dict.fromkeys(keys) if key in agent_rounds and key in used_rounds]
+    rest = agent_rounds[keys].drop_duplicates().merge(
+        used_rounds[keys].drop_duplicates().assign(_used=True), on=keys, how="left")
+    rest = rest[rest._used.isna()].drop(columns="_used")
+    return plant_counts(rounds, rest) if not rest.empty else {}
+
+
+def plant_compare(with_it: dict[str, int], without_it: dict[str, int]) -> dict | None:
+    """The site whose plant share differs most between rounds with and without a set-up, when it is a tell.
+
+    Both sides need TELL_MIN_ROUNDS rounds and the share must differ by TELL_MIN_DIFF; otherwise None."""
+    n_with, n_without = sum(with_it.values()), sum(without_it.values())
+    if n_with < TELL_MIN_ROUNDS or n_without < TELL_MIN_ROUNDS:
+        return None
+    best = None
+    for site in sorted({*with_it, *without_it} - {"no plant"}):
+        k_with, k_without = int(with_it.get(site, 0)), int(without_it.get(site, 0))
+        diff = k_with / n_with - k_without / n_without
+        # the largest difference wins; on a tie, a site it points to is more useful than one it points away from
+        if abs(diff) >= TELL_MIN_DIFF - 1e-9 and (best is None or (abs(diff), diff > 0) > (abs(best["diff"]),
+                                                                                         best["diff"] > 0)):
+            best = {"zone": site, "direction": "to" if diff > 0 else "away", "diff": diff,
+                    "with": [k_with, n_with], "without": [k_without, n_without]}
+    return best
+
+
+def zones_at(map_name: str, x, y) -> np.ndarray:
+    """Zone (A, B, C, Mid or other) of the nearest named callout for many positions at once."""
+    cs = maps.callouts(map_name)
+    cx = np.array([c["x"] for c in cs], dtype=float)
+    cy = np.array([c["y"] for c in cs], dtype=float)
+    labels = np.array([zone(c["name"]) for c in cs], dtype=object)
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    out = np.empty(len(x), dtype=object)
+    for start in range(0, len(x), 20000):
+        sx, sy = x[start:start + 20000, None], y[start:start + 20000, None]
+        out[start:start + 20000] = labels[((sx - cx) ** 2 + (sy - cy) ** 2).argmin(axis=1)]
+    return out
+
+
+_SIGNAL_KEYS = ["series_id", "game_id", "round", "team_id"]
+
+
+def _zoned(frame: pd.DataFrame, map_name: str) -> pd.Series:
+    if "zone" in frame:
+        return frame.zone.astype(str)
+    return pd.Series(zones_at(map_name, frame.x.to_numpy(), frame.y.to_numpy()), index=frame.index, dtype=object)
+
+
+def _team_str(frame: pd.DataFrame) -> pd.DataFrame:
+    frame = frame.copy()
+    for key in ("series_id", "game_id", "team_id"):
+        if key in frame:
+            frame[key] = frame[key].astype(str)
+    if "round" in frame:
+        frame["round"] = pd.to_numeric(frame["round"], errors="coerce").astype("Int64")
+    return frame
+
+
+def round_outcomes(rounds: pd.DataFrame, plants: pd.DataFrame, map_name: str) -> pd.DataFrame:
+    """One row per team attack round with its plant zone ("no plant" when none) and plant time.
+
+    Every round stays in the table, so a signal's denominator includes the rounds that ended without a plant."""
+    keys = _SIGNAL_KEYS
+    extra = [c for c in ("won", "date", "buy") if c in rounds]
+    columns = [*keys, *extra, "plant", "plant_t"]
+    if rounds.empty or not set(keys).issubset(rounds.columns):
+        return pd.DataFrame(columns=columns)
+    base = _team_str(rounds.drop_duplicates(keys)[keys + extra])
+    events = _plant_events(plants, map_name) if not plants.empty else pd.DataFrame()
+    if events.empty:
+        return base.assign(plant="no plant", plant_t=np.nan)[columns].reset_index(drop=True)
+    events = _team_str(events.rename(columns={"zone": "plant", "t": "plant_t"}))
+    out = base.merge(events[keys + ["plant", "plant_t"]].drop_duplicates(keys), on=keys, how="left")
+    out["plant"] = out.plant.fillna("no plant").astype(str)
+    return out[columns].reset_index(drop=True)
+
+
+def signal_name(row: dict) -> str:
+    """Stable key for one signal: position|4|C|20 or utility|fade|prowler|C."""
+    if row["kind"] == "position":
+        return f"position|{int(row['count'])}|{row['zone']}|{int(row['t'])}"
+    return f"utility|{row['agent']}|{row['ability']}|{row['zone']}"
+
+
+def signal_rounds(outcomes: pd.DataFrame, samples: dict[int, pd.DataFrame], casts: pd.DataFrame,
+                  map_name: str) -> pd.DataFrame:
+    """One row per (team attack round, signal) seen in it; a round counts once per signal.
+
+    Position: SIGNAL_COUNTS or more attackers in one site zone in the sample taken at each SIGNAL_TIMES second,
+    leaving out samples taken less than SIGNAL_SAMPLE_GAP s before the plant. Utility: a cast by one agent and
+    ability from one site zone in the first SIGNAL_CAST_WINDOW s, at least SIGNAL_CAST_GAP s before the plant."""
+    keys = _SIGNAL_KEYS
+    columns = [*keys, "kind", "zone", "count", "t", "agent", "ability", "signal"]
+    if outcomes.empty:
+        return pd.DataFrame(columns=columns)
+    timing = _team_str(outcomes[keys + ["plant_t"]])
+    parts = []
+    for sample_t, frame in (samples or {}).items():
+        if frame is None or frame.empty or not set(keys + ["player_id", "t"]).issubset(frame.columns):
+            continue
+        data = _team_str(frame).merge(timing, on=keys, how="inner")
+        data["t"] = pd.to_numeric(data.t, errors="coerce")
+        data = data[((data.t - sample_t).abs() <= SIGNAL_SAMPLE_TOL)
+                    & (data.plant_t.isna() | (data.t <= data.plant_t - SIGNAL_SAMPLE_GAP))]
+        if data.empty:
+            continue
+        data = data.drop_duplicates([*keys, "player_id"]).copy()
+        data["zone"] = _zoned(data, map_name).to_numpy()
+        counts = (data[data.zone.isin(SIGNAL_SITES)].groupby([*keys, "zone"]).size()
+                  .rename("n").reset_index())
+        for need in SIGNAL_COUNTS:
+            hit = counts[counts.n >= need]
+            if not hit.empty:
+                parts.append(hit[keys + ["zone"]].assign(kind="position", count=need, t=int(sample_t),
+                                                         agent="", ability=""))
+    if casts is not None and not casts.empty and set(keys + ["t", "agent", "ability"]).issubset(casts.columns):
+        data = _team_str(casts).merge(timing, on=keys, how="inner")
+        data["t"] = pd.to_numeric(data.t, errors="coerce")
+        data = data[(data.t >= 0) & (data.t <= SIGNAL_CAST_WINDOW)
+                    & (data.plant_t.isna() | (data.t <= data.plant_t - SIGNAL_CAST_GAP))]
+        if not data.empty:
+            data = data.copy()
+            data["zone"] = _zoned(data, map_name).to_numpy()
+            data = data[data.zone.isin(SIGNAL_SITES)]
+            data = data.drop_duplicates([*keys, "agent", "ability", "zone"])
+            if not data.empty:
+                parts.append(data[keys + ["zone", "agent", "ability"]].astype({"agent": str, "ability": str})
+                             .assign(kind="utility", count=0, t=0))
+    if not parts:
+        return pd.DataFrame(columns=columns)
+    out = pd.concat(parts, ignore_index=True)
+    out["signal"] = [signal_name(row) for row in out[["kind", "count", "zone", "t", "agent", "ability"]]
+                     .to_dict("records")]
+    return out.drop_duplicates([*keys, "signal"])[columns].reset_index(drop=True)
+
+
+def site_signals(rounds: pd.DataFrame, plants: pd.DataFrame, samples: dict[int, pd.DataFrame],
+                 casts: pd.DataFrame, map_name: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Every team attack round with its plant zone or no plant, and the position and utility signals seen in it."""
+    outcomes = round_outcomes(rounds, plants, map_name)
+    return outcomes, signal_rounds(outcomes, samples, casts, map_name)
+
+
+def signal_counts(outcomes: pd.DataFrame, signals: pd.DataFrame) -> dict[str, dict]:
+    """For each signal: the rounds that show it and how many ended with a plant at each zone or with none."""
+    if outcomes.empty or signals.empty:
+        return {}
+    merged = _team_str(signals).merge(_team_str(outcomes[_SIGNAL_KEYS + ["plant"]]), on=_SIGNAL_KEYS, how="inner")
+    if merged.empty:
+        return {}
+    table = merged.groupby(["signal", "plant"]).size().unstack(fill_value=0)
+    meta = merged.drop_duplicates("signal").set_index("signal")
+    out = {}
+    for signal, row in table.iterrows():
+        plants = {str(zone_name): int(count) for zone_name, count in row.items() if count}
+        info = meta.loc[signal]
+        out[str(signal)] = {"signal": str(signal), "kind": str(info.kind), "zone": str(info.zone),
+                            "count": int(info["count"]), "t": int(info.t), "agent": str(info.agent),
+                            "ability": str(info.ability), "rounds": int(sum(plants.values())), "plants": plants}
+    return out
+
+
+def plant_base(outcomes: pd.DataFrame) -> dict[str, int]:
+    """Plant zones (and no plant) over every round in the table."""
+    if outcomes.empty:
+        return {}
+    return {str(k): int(v) for k, v in outcomes.plant.value_counts().items()}
+
+
+def site_calls(own_outcomes: pd.DataFrame, own_signals: pd.DataFrame, league_outcomes: pd.DataFrame,
+               league_signals: pd.DataFrame) -> dict:
+    """Signals that point to a site, measured over all attack rounds (no-plant rounds included).
+
+    A call for site S: the signal's zone is S, it was seen in CALL_MIN_ROUNDS rounds or more, S was planted in at
+    least CALL_MIN_SHARE of them and CALL_MIN_LIFT more often than in all the team's rounds. Its expected share
+    shrinks the observed one toward the league's share for the same signal: (k + CALL_PRIOR * league) / (n + CALL_PRIOR).
+    Keeps the best position and the best utility call per site."""
+    total = len(own_outcomes.drop_duplicates(_SIGNAL_KEYS)) if not own_outcomes.empty else 0
+    base = plant_base(own_outcomes)
+    league_total = len(league_outcomes.drop_duplicates(_SIGNAL_KEYS)) if not league_outcomes.empty else 0
+    league_base = plant_base(league_outcomes)
+    own = signal_counts(own_outcomes, own_signals)
+    league = signal_counts(league_outcomes, league_signals)
+    result = {"total": total, "base": base, "calls": [], "no_call": [], "against": None}
     if not total:
-        return None
-    zones = {k: v for k, v in counts.items() if k != "no plant"}
-    if not zones:
-        return None
-    name, count = max(zones.items(), key=lambda item: (item[1], item[0]))
-    return name if count / total >= ATTACK_TELL else None
+        return result
+    candidates = []
+    for signal, data in own.items():
+        site, n = data["zone"], data["rounds"]
+        k = data["plants"].get(site, 0)
+        share, base_share = k / n, base.get(site, 0) / total
+        if n < CALL_MIN_ROUNDS or share < CALL_MIN_SHARE or share - base_share < CALL_MIN_LIFT - 1e-9:
+            continue
+        reference = league.get(signal)
+        if reference and reference["rounds"]:
+            league_k, league_n = reference["plants"].get(site, 0), reference["rounds"]
+        else:  # no league round shows it: fall back to the league's share of plants at that site
+            league_k, league_n = league_base.get(site, 0), league_total
+        league_share = league_k / league_n if league_n else base_share
+        expected = (k + CALL_PRIOR * league_share) / (n + CALL_PRIOR)
+        candidates.append({**data, "k": k, "share": share, "base_k": base.get(site, 0), "base_share": base_share,
+                           "league": {"k": league_k, "n": league_n, "share": league_share,
+                                      "same_signal": bool(reference and reference["rounds"])},
+                           "expected": expected})
+    best: dict[tuple[str, str], dict] = {}
+    for call in candidates:
+        key = (call["zone"], call["kind"])
+        rank = (call["expected"], call["rounds"], call["signal"])
+        if key not in best or rank > (best[key]["expected"], best[key]["rounds"], best[key]["signal"]):
+            best[key] = call
+    result["calls"] = sorted(best.values(), key=lambda c: (-c["expected"], -c["rounds"], c["signal"]))
+    called = {call["zone"] for call in result["calls"]}
+    result["no_call"] = [{"zone": site, "plants": base.get(site, 0)} for site in SIGNAL_SITES
+                         if site not in called and base.get(site, 0)]
+    against = [data for data in own.values() if data["kind"] == "position" and data["rounds"] >= CALL_MIN_ROUNDS
+               and data["plants"].get(data["zone"], 0) / data["rounds"] < CALL_MIN_SHARE]
+    if against:
+        top = max(against, key=lambda d: (d["rounds"], -d["plants"].get(d["zone"], 0), d["signal"]))
+        result["against"] = {**top, "k": top["plants"].get(top["zone"], 0)}
+    return result
 
 
 def pistol_sequence(team_rounds_mine: pd.DataFrame) -> dict:
@@ -1206,6 +1444,7 @@ class Lineup:
     by_context: dict[str, list[int]] = field(default_factory=dict)
     outcome: dict[str, list[int]] = field(default_factory=dict)
     plants: dict[str, int] = field(default_factory=dict)
+    plants_without: dict[str, int] = field(default_factory=dict)  # plant zone -> agent rounds without the lineup
 
     @property
     def family(self) -> str:
@@ -1315,6 +1554,7 @@ def lineups(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPO
                     series=r.series_id.nunique(), vod=_vod(r), points=c[["x", "y"]].to_numpy(),
                     by_patch=by_patch, by_buy=by_buy, by_context=by_context, outcome=outcome,
                     plants=plant_counts(contextual_rounds, r),
+                    plants_without=_plants_without(contextual_rounds, agent_context, r, round_keys),
                 ))
     return sorted(out, key=lambda ln: (-ln.share, -ln.rounds, ln.agent, ln.ability, ln.x, ln.y, ln.angle))
 
@@ -1350,6 +1590,7 @@ class Spot:
     outcome: dict[str, list[int]] = field(default_factory=dict)  # patch|buy -> with/without wins and round counts
     line_aim: float | None = None  # circular mean direction for line-like utility such as Toxic Screen
     plants: dict[str, int] = field(default_factory=dict)  # plant zone -> distinct rounds with the set-up
+    plants_without: dict[str, int] = field(default_factory=dict)  # plant zone -> agent rounds without the set-up
 
     @property
     def family(self) -> str:
@@ -1488,6 +1729,7 @@ def spots(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPOT_
             top_players = c.player_id.value_counts().index[:2]
             agent_ar = ar[ar.agent == agent]
             by_patch, by_buy, by_context, outcome = _round_metrics(agent_ar, r)
+            plants_without = _plants_without(rounds, agent_ar, r, rkeys)
             aim, aim_spread, toward, line_aim = None, None, "", None
             if ability in WALL_LINES and {"view_x", "view_y"}.issubset(c.columns):
                 view_x = pd.to_numeric(c.view_x, errors="coerce").to_numpy(dtype=float)
@@ -1510,6 +1752,7 @@ def spots(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPOT_
                 by_comp={k: [int(v), int(comp_den.get((agent, k), v))] for k, v in r.groupby("comp").size().items() if k},
                 aim=aim, aim_spread=aim_spread, toward=toward, by_patch=by_patch, by_buy=by_buy,
                 by_context=by_context, outcome=outcome, line_aim=line_aim, plants=plant_counts(rounds, r),
+                plants_without=plants_without,
             ))
     return sorted(out, key=lambda s: (-s.share, -s.rounds))
 

@@ -120,7 +120,7 @@ The report above is complete without AI. One **AI assistant** button opens a pan
 - The gap is the agent: players often switch agents after a move (the agent keeps only 31% of its scouting value, above). The report therefore asks for the roster's agents and shows which figures apply.
 - League standards alone already covered 35% of these teams' main set-ups with the first-match agents (30% on attack). Pro set-ups are largely standard, so the report shows the standards as grey rings and marks what differs.
 - The players' own history alone covered 15% (16% on attack). The report never relies on it alone.
-- **Lineups**: of the lineups the players' history showed (with the first-match agents), the new team threw 60% again on defense (77 of 129) and 65% on attack (60 of 93): the same ability within 3 m and 20 degrees, in at least 2 later rounds.
+- **Lineups**: of the lineups the players' history showed (with the first-match agents), the new team threw 59% again on defense (57 of 96) and 66% on attack (50 of 76): the same ability within 3 m and 20 degrees, in at least 2 later rounds.
 - On attack the players' history carries more: for agents they had played before, it held 62% of the new team's main set-ups, against 45% for the league standards (61% against 54% on defense).
 
 **Case study: Cloud9 GC, July 2026.** A report built only from matches before 13 July 2026 (10 of its 11 series with Ghost Gaming: much of this roster moved together, the easier case) contained 4 of the 5 main set-ups Cloud9 GC then ran on Lotus over 7 series (5 of 5 with the league layer); 4 of its 5 coloured set-ups for the agents they played were used again. One case; the backtest above is the general evidence.

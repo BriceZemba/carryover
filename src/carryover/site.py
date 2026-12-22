@@ -380,6 +380,8 @@ has just changed players, how far each habit can be trusted. Nothing to install:
 def method_page() -> str:
     """How the tactical numbers are made: the method page linked from the coach page and every report."""
     notes = "".join(f"<li>{html.escape(n)}</li>" for n in scout.method_notes())
+    site_call_notes = "".join(f"<li><b>{html.escape(value)}</b> {html.escape(title)}: {html.escape(text)}</li>"
+                              for value, title, text in scout.site_call_trust())
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -413,6 +415,9 @@ a new roster from each player's matches on their previous teams, before the date
 <p>Two measurements, both on the team changes of 2026. A held-out evaluation of those changes measures how much of a player's habit survives a move, against players who stayed. A backtest on the
 rosters reshuffled in 2026 rebuilds each roster's report from the players' history before its first match, then checks it
 against what the new team ran after its first match on each map, on each side. The figures shown on a report are the ones that apply to it.</p>
+<p>Site calls on attack reports are checked a third way: for each team and map with 4 or more series, the series are
+sorted by date, calls are chosen on the first half with the report's rule and counted on the second half.</p>
+<ul>{site_call_notes}</ul>
 <h2>What is shown, and what is not</h2>
 <p>Only aggregates: each set-up is one centre with its spread, and a thrown placeable may add its consistent aim as an
   arrow from the cast spot, never a landing point. Repeated throws show the same cast-spot-and-direction view; formations,

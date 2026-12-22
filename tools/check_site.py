@@ -90,7 +90,7 @@ def problems(root: Path) -> list[str]:
                     out.append(f"{rel}: Game plan tags are not numbered consecutively from G1")
                 for tag, row in plan_rows:
                     links = re.findall(r'<a href="#([^"]+)">see [^<]+</a>', row)
-                    if len(links) != 1 or f'id="{links[0]}"' not in text:
+                    if not 1 <= len(links) <= 2 or any(f'id="{link}"' not in text for link in links):
                         out.append(f"{rel}: Game plan [{tag}] has no working section anchor")
                     visible = html.unescape(re.sub(r"<[^>]+>", " ", row))
                     if "%" in visible and not re.search(r"\d+ of \d+|\d+/\d+", visible):
@@ -158,6 +158,27 @@ def problems(root: Path) -> list[str]:
                 out.append(f"{rel}: attack execute section is missing")
             elif not expected_executes and execute_section is not None:
                 out.append(f"{rel}: unexpected attack execute section")
+            if re.search(r"it came first in", text, re.I):
+                out.append(f"{rel}: old execute call 'it came first in' is still on the page")
+            call_section = re.search(r'<section class="sitecalls">(.*?)</section>', text, re.S)
+            expected_calls = kind != "roster" and side == "attacker"
+            if expected_calls and call_section is None:
+                out.append(f"{rel}: attack site-call section is missing")
+            elif not expected_calls and call_section is not None:
+                out.append(f"{rel}: unexpected site-call section")
+            elif call_section is not None:
+                for chunk in call_section.group(1).split('<div class="call-row" data-tag="')[1:]:
+                    tag = chunk.split('"', 1)[0]
+                    row = re.split(r'<div class="call-row|<p class=|<h3', chunk, maxsplit=1)[0]
+                    visible = html.unescape(re.sub(r"<[^>]+>", " ", row))
+                    if not re.search(r"plant in \d+ of \d+ rounds \(\d+%\)", visible):
+                        out.append(f"{rel}: site call [{tag}] lacks its round counts")
+                    if not re.search(r"league (?:\d+% \(\d+ of \d+\)|: no rounds to compare \(0 of 0\))", visible):
+                        out.append(f"{rel}: site call [{tag}] lacks the league share with counts")
+                    if not re.search(r"all their rounds \d+% \(\d+ of \d+\)", visible):
+                        out.append(f"{rel}: site call [{tag}] lacks the team's base share with counts")
+                    if not re.search(r"Expect about \d+%", visible):
+                        out.append(f"{rel}: site call [{tag}] lacks the expected share")
             expected_retakes = side == "defender"
             retake_section = re.search(r'<section class="retakes">(.*?)</section>', text, re.S)
             if expected_retakes and retake_section is None:

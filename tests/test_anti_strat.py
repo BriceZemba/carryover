@@ -217,6 +217,11 @@ def test_anti_strat_facts_have_citation_tags_and_rendered_sections(monkeypatch, 
         ultimates={"rows": [{"player": "Sarie", "agent": "viper", "ability": "viper's pit",
                               "rounds": 2, "of_rounds": 5, "share": 0.4, "t_med": 50,
                               "zones": {"B": 2}, "after_plant": 1}], "missing": []},
+        # the old "came first" call is gone, so the second Game plan line now comes from a site call
+        site_calls={"total": 5, "base": {"C": 5}, "no_call": [], "against": None, "calls": [
+            {"signal": "position|3|C|20", "kind": "position", "zone": "C", "count": 3, "t": 20, "agent": "",
+             "ability": "", "rounds": 4, "plants": {"C": 4}, "k": 4, "share": 1.0, "base_k": 5, "base_share": 1.0,
+             "league": {"k": 6, "n": 10, "share": 0.6, "same_signal": True}, "expected": 16 / 24}]},
     )
     monkeypatch.setattr(scout.maps, "floor_png", lambda *args: (b"", (0, 0, 100, 100)))
     monkeypatch.setattr(scout.maps, "callouts", lambda *args: [])
@@ -233,7 +238,8 @@ def test_anti_strat_facts_have_citation_tags_and_rendered_sections(monkeypatch, 
     assert rows.count("won 3 of 5") == 1  # the site row states its win count once
     assert 'class="ultimates"' in page and 'data-tag="U1"' in page
     execute_fact = next(line for line in facts["lines"] if line.startswith("[E1]"))
-    assert "first in 3 of 5 C plants" in execute_fact
+    assert "came first" not in execute_fact and "Call the" not in execute_fact
+    assert "it came first in" not in page
     assert any(line.startswith("[U1]") for line in facts["lines"])
     assert any(line.startswith("[H1]") and "league 50% won after a plant here (1 of 2)" in line
                for line in facts["lines"])
