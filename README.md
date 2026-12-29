@@ -41,7 +41,7 @@ Built for the Cloud9 x JetBrains: Sky's The Limit Hackathon 2026, Category 1 (VA
 |---|---|---|
 | Technological Implementation | How thoroughly and skilfully does the project use JetBrains tools? Is it a working, non-trivial implementation? | [JetBrains tools](#jetbrains-tools), [How it works](#how-it-works) (pipeline diagram and the numbers behind it), the shared run configurations in `.idea/runConfigurations/`, 283 tests in `tests/` and `web/tests/`, 259 of them written by Junie, run on every push by [GitHub Actions](.github/workflows/tests.yml) with the no-data check, [AI_WORKLOG.md](AI_WORKLOG.md) |
 | Design | Is it a complete, coherent product experience, not just a technical proof of concept? | The [live demo](https://carryover-ten.vercel.app) and its [For judges](https://carryover-ten.vercel.app/judges.html) tour: one flow from finding the opponent to a printable briefing, a full-screen map, light and dark themes, works on a phone; AI on top of the report is an optional extra ([Optional: AI on top of the report](#optional-ai-on-top-of-the-report)); [What a coach gets](#what-a-coach-gets) and the screenshots above |
-| Potential Impact | Is there a credible, specific case for a real problem and audience, solved as demonstrated? | [Why it matters](#why-it-matters) (40 of the 74 teams that played in 2026 took in two or more new players; 7 of the 8 Americas partner teams changed players for 2027), [What Category 1 asks, and where the report answers it](#what-category-1-asks-and-where-the-report-answers-it), [What we measured](#what-we-measured) (held-out results, backtest on 35 reshuffled teams on defense and 34 on attack, site calls checked on later matches, Cloud9 GC case) |
+| Potential Impact | Is there a credible, specific case for a real problem and audience, solved as demonstrated? | [Why it matters](#why-it-matters) (40 of the 74 teams that played in 2026 took in two or more new players; 7 of the 8 Americas partner teams changed players for 2027), [What Category 1 asks, and where the report answers it](#what-category-1-asks-and-where-the-report-answers-it), [What we measured](#what-we-measured) (held-out results, backtest on 35 reshuffled teams on defense and 34 on attack, site calls checked on later matches, Cloud9 GC case), [Three people tried it](#three-people-tried-it) (timed tasks, scores and criticism) |
 | Quality of the Idea | How creative and novel is it, and how does it differ from existing concepts? | [How it differs](#how-it-differs) |
 | Presentation | Does the video show it working end to end, and say what problem it solves, for whom, and why it matters? | Demo video above; this README's first screen |
 
@@ -142,6 +142,24 @@ The report above is complete without AI. One **AI assistant** button opens a pan
 The raw share overstates what comes next, so the report prints the expected share next to it. Even that one was slightly too high here: 60% announced against 57% seen for position calls, 58% against 53% for utility calls.
 
 **Case study: Cloud9 GC, July 2026.** A report built only from matches before 13 July 2026 (10 of its 11 series with Ghost Gaming: much of this roster moved together, the easier case) contained 4 of the 5 main set-ups Cloud9 GC then ran on Lotus over 7 series (5 of 5 with the league layer); 4 of its 5 coloured set-ups for the agents they played were used again. One case; the backtest above is the general evidence.
+
+### Three people tried it
+
+In late December 2026, three people who coach, analyse or play VALORANT used the live site: a head coach (Game Changers / tier 2), a ranked in-game leader (Diamond 3), and a third tester who asked not to be quoted. Each got the link, three timed tasks and five questions. Three people is feedback, not a measure.
+
+| Task | Times | Answer |
+|---|---|---|
+| Cloud9 GC on Haven, you attack: where they set up, and the one thing to prepare for | 1:15, 1:35, 1:50 | All three named Cypher's Spycam at C Site, in 56 of 127 rounds |
+| Team Liquid Visa on Split: who holds the Operator, and the opening angles | 0:55, 1:10, 1:25 | All three named jelly and the same three angles |
+| FlyQuest Red's new roster on Haven: what they will do, and how far to trust it | 1:50, 2:05, 2:20 | All three named Killjoy's Turret and Alarmbot at B Site, and said to check again after the first match or for the two players without history |
+
+- **Clear within 10 seconds:** 9, 8 and 9 out of 10.
+- **Would use it to prepare a real match:** 7, 6 and 5 out of 10. The coach (7): useful for a first read of an opponent after a roster change, but the counter ideas are "too generic to replace real team preparation". The in-game leader (5) wants concrete ways to punish a set-up, and heatmaps.
+- **Time saved, their own estimates:** 15 to 45 minutes of first sorting. They said it does not replace watching VODs.
+- **Fixed since:** the report said a player had no history and then listed them with the Operator; totals differed without a reason given; the previous opponent's report stayed on screen while the next one loaded.
+- **Not solved:** counter ideas stay general, there are no VOD links or heatmaps, and GRID does not record where thrown utility lands.
+
+Answers were given in French; the quote is translated.
 
 ## How it differs
 
