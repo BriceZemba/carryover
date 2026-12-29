@@ -42,7 +42,11 @@ I chose what to build and what to drop, ran each task in PyCharm, and committed 
 
 In its first ten tasks, Junie only wrote tests for code it had not written. It paid off twice.
 
-- **It found bugs in the existing code.** The later test tasks carried one rule: if a test reveals a bug, keep the test, mark it as an expected failure and describe the bug, but do not fix it. One such test showed that the report ordered agents using set-ups it had already dropped from the page ([7832e6e](https://github.com/BriceZemba/carryover/commit/7832e6e)). Another found a legend with no explanation on hover.
+- **It found bugs in the existing code.** The later test tasks carried one rule. This is how the prompt of 16 December put it:
+
+  > If a test reveals a real bug, keep the test, mark it with `pytest.mark.xfail(reason="...")`, and describe the bug in your summary instead of fixing it.
+
+  A test from that task showed that the report ordered agents using set-ups it had already dropped from the page ([7832e6e](https://github.com/BriceZemba/carryover/commit/7832e6e)). A test from the day before had found a legend with no explanation on hover.
 - **It protected the code from later changes.** A new field in one class broke two of Junie's tests at once. The source was fixed and the tests were left alone.
 
 From 16 December, Junie wrote the features too: the lineups, the "their own" rule, first duels, retakes, the game plan at the top of each report. The rules it follows are in [`.junie/guidelines.md`](.junie/guidelines.md): never touch the licensed data, stay inside the files the task names, end by running both test suites.
