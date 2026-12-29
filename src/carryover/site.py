@@ -349,7 +349,7 @@ has just changed players, how far each habit can be trusted. Nothing to install:
 <table>
   <tr><th>Criterion</th><th>Where to look</th></tr>
   <tr><td>Technological implementation</td><td>The code repository: a pipeline from the official GRID feeds to 1,261 reports,
-  276 tests (259 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog, which says what each tool did (Claude Code wrote most
+  283 tests (259 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog, which says what each tool did (Claude Code wrote most
   of the code before 16 December; Junie the tests and, since then, the code changes).</td></tr>
   <tr><td>Design</td><td>This site: one flow from the opponent to a printable brief, filters, full-screen map, light and dark
   themes, phone layout.</td></tr>
@@ -364,7 +364,7 @@ has just changed players, how far each habit can be trusted. Nothing to install:
 <ul>
   <li>857 series of official GRID data (VCT Americas 2025, Masters Toronto 2025, Game Changers 2025-2026); rounds per game
   match the official scores in 2,080 of 2,081 games.</li>
-  <li>A backtest on 35 teams reshuffled in 2026: with the agents of the roster's first match on the map, 77% of the players'
+  <li>A backtest on teams reshuffled in 2026, 35 on defense and 34 on attack: with the agents of the roster's first match on the map, 77% of the players'
   "their own" set-ups were used again in its later matches on defense (37 of 48), 62% on attack (13 of 21). Before any
   match, 41% and 19%, because players often switch agents after a move.</li>
   <li>Site calls chosen on a team's earlier matches and counted on its later ones: the called site followed in 57% of the
@@ -467,12 +467,13 @@ button, select, input { font:inherit; color:inherit; }
   font-weight:500; font-size:14px; color:var(--ink-2); }
 .theme button:hover { background:var(--steel-2); color:var(--ink); }
 .theme button[aria-pressed="true"] { background:var(--ink); color:var(--bg); }
-.search { position:relative; flex:0 1 300px; max-width:300px; }
+.search { position:relative; flex:1 1 230px; max-width:300px; }
 .search input { width:100%; min-height:44px; border:1px solid var(--line); border-radius:7px; background:var(--bg);
   padding:0 44px 0 12px; font-size:16px; }
 .search input::placeholder { color:var(--ink-3); }
 .search kbd { position:absolute; right:10px; top:50%; transform:translateY(-50%); font:500 13px var(--body); color:var(--ink-3);
   border:1px solid var(--line); border-radius:4px; padding:1px 7px; pointer-events:none; }
+.search input:focus ~ kbd, .search input:not(:placeholder-shown) ~ kbd { display:none; }
 .results { position:absolute; z-index:5; left:0; right:0; top:calc(100% + 6px); margin:0; padding:4px; list-style:none;
   background:var(--bg); border:1px solid var(--line); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.18);
   max-height:min(420px,60vh); overflow:auto; }
@@ -506,9 +507,10 @@ h1 { font:600 clamp(32px,4.6vw,52px)/1.05 var(--head); letter-spacing:-.025em; m
 .seg { display:flex; background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:3px; gap:3px; }
 .seg button { min-height:40px; padding:0 14px; border:0; border-radius:5px; background:transparent; cursor:pointer; font-weight:500;
   white-space:nowrap; }
-.seg button:hover:not(:disabled) { background:var(--steel-2); }
+.seg button:hover:not(:disabled):not([aria-pressed="true"]) { background:var(--steel-2); }
 .seg button[aria-pressed="true"] { background:var(--ink); color:var(--bg); }
 .seg button:disabled { opacity:.35; cursor:default; }
+@media (max-width:480px) { .seg button { flex:1 1 auto; padding:4px 6px; font-size:14px; line-height:1.2; white-space:normal; } }
 select { width:100%; min-height:48px; font-size:16px; color:var(--ink); background:var(--bg); border:1px solid var(--line);
   border-radius:7px; padding:0 12px; }
 .maps { display:flex; flex-wrap:wrap; gap:6px; }
@@ -536,6 +538,10 @@ select { width:100%; min-height:48px; font-size:16px; color:var(--ink); backgrou
 .switch input:focus-visible + span { outline:2px solid var(--ink); outline-offset:2px; }
 .agents .t { font-weight:600; } .agents .d { color:var(--ink-2); font-size:15px; }
 iframe { display:block; width:100%; border:0; min-height:900px; background:var(--bg); }
+.framebox { position:relative; }
+.framebox.loading iframe { visibility:hidden; }
+.loadnote { position:absolute; top:28px; left:0; right:0; margin:0; color:var(--ink-2); font-weight:500; }
+.loadnote[hidden] { display:none; }
 .reportbar { position:sticky; top:0; z-index:10; background:var(--bg); border-bottom:1px solid var(--line); }
 .reportbar-inner { display:flex; align-items:center; justify-content:space-between; gap:16px; max-width:1240px; margin:0 auto;
   padding:8px max(5vw,16px); }
@@ -545,7 +551,8 @@ iframe { display:block; width:100%; border:0; min-height:900px; background:var(-
 footer { background:var(--steel); margin-top:24px; }
 footer .wrap { padding-top:28px; padding-bottom:40px; color:var(--ink-2); font-size:15px; }
 footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
-.ask button:focus-visible, .ask textarea:focus-visible, .ask input:focus-visible { outline:2px solid var(--alarm); outline-offset:2px; }
+.ask button:focus-visible, .ask textarea:focus-visible { outline:2px solid var(--alarm); outline-offset:2px; }
+.ask input:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
 .ask { position:fixed; top:0; right:0; bottom:0; z-index:30; width:min(420px,100vw); background:var(--bg); color:var(--ink);
   border-left:1px solid var(--line); box-shadow:-8px 0 28px rgb(0 0 0 / .18); display:flex; flex-direction:column; }
 .ask[hidden] { display:none; }
@@ -695,7 +702,8 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
       <button type="button" class="copy" id="askbar" aria-controls="ask" aria-expanded="false" hidden>AI assistant</button>
     </div>
   </div></div>
-  <div class="wrap"><iframe id="report" title="Scouting report" allow="fullscreen" allowfullscreen></iframe></div>
+  <div class="wrap"><div class="framebox" id="framebox"><p class="loadnote" id="loadnote" role="status" hidden></p>
+    <iframe id="report" title="Scouting report" allow="fullscreen" allowfullscreen></iframe></div></div>
 </div>
 <aside class="ask" id="ask" hidden aria-label="AI assistant">
   <div class="askgrip" id="askgrip" role="separator" aria-orientation="vertical" aria-label="Drag to resize the panel"
@@ -721,7 +729,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
       report's figures, cite the rows they rest on (click one to see it), and every number is checked against the report.</p>
       <div class="chips" id="askchips">
         <button type="button">What should we prepare for first?</button>
-        <button type="button">Who holds the Operator, and when does he get his kills?</button>
+        <button type="button">Who holds the Operator, and when do they get their kills?</button>
         <button type="button">Which of their set-ups are their own?</button>
         <button type="button">Which rounds should our analyst watch on VOD?</button>
         <button type="button">Résume ce rapport en trois points.</button>
@@ -741,7 +749,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
     <p class="docctx" data-docctx></p>
     <p class="docintro noprint" data-intro="plan">A one-page plan for the staff from this report: what to prepare, who to watch, the rounds to review.</p>
     <div class="doccontrols noprint">
-      <label class="doclang"><span>Language</span><select class="doclang-select" data-lang>
+      <label class="doclang"><span>Write it in</span><select class="doclang-select" data-lang>
         <option value="en">English</option><option value="fr">Français</option><option value="es">Español</option>
         <option value="pt">Português</option></select></label>
       <div class="doctools">
@@ -760,7 +768,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
     <p class="docctx" data-docctx></p>
     <p class="docintro noprint" data-intro="brief">This report's content for the players, in the language chosen above.</p>
     <div class="doccontrols noprint">
-      <label class="doclang"><span>Language</span><select class="doclang-select" data-lang>
+      <label class="doclang"><span>Write it in</span><select class="doclang-select" data-lang>
         <option value="en">English</option><option value="fr">Français</option><option value="es">Español</option>
         <option value="pt">Português</option></select></label>
       <div class="doctools">
@@ -777,7 +785,7 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
   </section>
 </aside>
 <footer id="how"><div class="wrap">
-  <p><b>How the tactical numbers are made:</b> the data, the method and the trust figures are on their own page,
+  <p>The data, the method and the trust figures are on their own page:
   <a href="method.html">How the tactical numbers are made</a>. Only aggregates are shown; this demo is removed after the judging period.</p>
   <p>Carryover is an independent hackathon project, not owned or endorsed by Cloud9 or JetBrains. It isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially
   involved in producing or managing Riot Games properties. Riot Games, VALORANT and all associated properties are trademarks
@@ -852,20 +860,28 @@ function renderPickers() {
       : `Off: day-one view, every agent the players had played. On ${state.side}, ${t.day_one} came true: players often switch agents.`;
   }
 }
+function frameLoading(on) {  // never show the previous opponent's report under the new opponent's name
+  $("#framebox").classList.toggle("loading", on);
+  $("#loadnote").textContent = on ? "Loading " + reportLabel() + "…" : "";
+  $("#loadnote").hidden = !on;
+}
 function load(write = true) {
   renderPickers();
   if (write) closeHowto();
   const s = slug(); if (!s) return;
   if (typeof resetDocuments === "function") resetDocuments(s);
   const f = $("#report");
-  if (!f.src.endsWith("r/" + s + ".html")) f.src = "r/" + s + ".html";
+  if (!f.src.endsWith("r/" + s + ".html")) { frameLoading(true); f.src = "r/" + s + ".html"; }
   // The address changes only once the coach picks something (or arrived on a link to a report).
   if (write) history.replaceState(null, "", "#" + s);
   const on = document.getElementById("askon"); if (on) on.textContent = "On: " + reportLabel();
   const label = document.getElementById("reportlabel"); if (label) label.textContent = reportLabel();
 }
 $("#report").addEventListener("load", e => {
-  const frame = e.currentTarget, d = frame.contentDocument; if (!d) return;
+  const frame = e.currentTarget, d = frame.contentDocument;
+  const s = slug(), path = d ? d.location.pathname : "";
+  if (!s || path.endsWith("/r/" + s + ".html") || path.endsWith("/r/" + s)) frameLoading(false);
+  if (!d) { frameLoading(false); return; }
   d.documentElement.style.scrollbarWidth = "none";  // the frame is as tall as the report: no scrollbar of its own
   const fit = () => { frame.style.height = d.documentElement.scrollHeight + "px"; };
   fit(); new ResizeObserver(fit).observe(d.body);

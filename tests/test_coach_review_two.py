@@ -186,9 +186,9 @@ def test_roster_coverage_names_history_agents_and_missing_agents():
     coverage = scout._roster_coverage(list(names), names, pr, "lotus", "defender",
                                      ["fade", "neon", "omen", "viper", "vyse"])
 
-    assert coverage.startswith("History on Lotus defense for 3 of 5 players:")
+    assert coverage.startswith("History on Lotus defense with the agents set above for 3 of 5 players:")
     assert "gia (Omen), sarie (Viper), yunie (Viper, Vyse)" in coverage
-    assert "None for marceline and leelee: for Fade and Neon, read the grey league set-ups." in coverage
+    assert "None with those agents for marceline and leelee: for Fade and Neon, read the grey league set-ups." in coverage
 
 
 def test_round_wins_kpi_shows_counts_for_subject_and_league(monkeypatch):

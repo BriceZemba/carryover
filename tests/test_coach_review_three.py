@@ -178,7 +178,7 @@ def test_pistol_reports_tied_plant_zones_and_separates_round_two_and_three():
     sequence = utility.pistol_sequence(rounds)
     won = scout._pistol_text(sequence, "after_won")
 
-    assert "Round 2 after a won pistol: full buys in 1 of 1 (won 1)" in won
+    assert "Round 2 after a won pistol: loadout worth 3,900+ in 1 of 1 (won 1)" in won
     assert "round 3: ecos in 1 of 1 (won 0)" in won
 
     data = {"rounds": 7, "won": 5, "plants": {"A": 3, "C": 3, "no plant": 1},
