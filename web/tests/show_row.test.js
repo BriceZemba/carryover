@@ -11,7 +11,7 @@ const end = source.indexOf(endMarker, start);
 assert.ok(start >= 0 && end > start, "showRow markers are present");
 const block = source.slice(start + startMarker.length, end).replace(/\\\\/g, "\\");
 
-function showRowFor(tag, matched = true) {
+function showRowFor(tag, matched = true, marker = null) {
   const selectors = new Map();
   const flashed = [];
   const target = {
@@ -22,7 +22,7 @@ function showRowFor(tag, matched = true) {
   if (matched) selectors.set(`[data-tag="${tag}"]`, target);
   const doc = {
     querySelector: selector => selectors.get(selector) || null,
-    querySelectorAll: () => [],
+    querySelectorAll: selector => marker && selectors.has(selector) ? [marker, selectors.get(selector)] : [],
   };
   let scrolls = 0;
   const $ = selector => selector === "#report"
@@ -48,4 +48,11 @@ test("an unmatched fact tag does not scroll or throw", () => {
   const result = showRowFor("L9", false);
   assert.equal(result.scrolls, 0);
   assert.deepEqual(result.flashed, []);
+});
+
+test("showRow opens the row, not the map marker that carries the same tag", () => {
+  const marker = {ownerSVGElement: {}, closest: () => { throw new Error("the marker was used"); }};
+  const {scrolls, flashed} = showRowFor("2", true, marker);
+  assert.equal(scrolls, 1);
+  assert.deepEqual(flashed, ["flash"]);
 });

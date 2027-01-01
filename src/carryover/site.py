@@ -289,7 +289,12 @@ def judges_page() -> str:
 Placement). It shows where an opponent sets its utility on each map and side, who holds the Operator, and, for a team that
 has just changed players, how far each habit can be trusted. Nothing to install: every page below is live.</p>
 
-<h2>Five things to try</h2>
+<h2>In plain words</h2>
+<p>VALORANT is played five against five. Defenders hide gadgets, such as a small alarm robot, and the team that knows where they
+are can avoid them. When a team changes its players, its old matches no longer show what it will do. Carryover looks at what each
+player did on their previous teams, draws it on a map, and lets the coach ask questions about it.</p>
+
+<h2>Six things to try</h2>
 <ol class="try">
   <li><a href="./#roster-52324-2026-02-21-haven-agents">1. A new roster: FlyQuest Red, Haven, defense</a>Built only from
   the players' matches on their previous teams before 21 February 2026, with the agents of the roster's first match. Look
@@ -306,6 +311,9 @@ has just changed players, how far each habit can be trusted. Nothing to install:
   <li><a href="./#self-3429-haven">5. Scout Cloud9 itself: Cloud9 GC, Haven, defense</a>The same report on our own
   matches, read as an opponent's analyst would. The higher a share, the more predictable we are; each set-up lists what an
   opponent may try, and <b>Rounds to check on VOD</b> gives the matches and round numbers to review.</li>
+  <li><a href="./#roster-52324-2026-02-21-haven-agents">6. The AI assistant, on the first report</a>Press <b>AI assistant</b>, enter
+  the access code given in the submission, and ask <i>Where will they put the Alarmbot, and what should we do?</i> Click a number
+  beside a claim to open the row that proves it. Then try <b>Game plan</b>, and <b>Player brief</b> in another language.</li>
 </ol>
 
 <h2>How to use the coach page</h2>
@@ -322,8 +330,9 @@ has just changed players, how far each habit can be trusted. Nothing to install:
   patch. With a composition or patch chosen, each share is recounted over those rounds only (marked with *).</li>
   <li><b>Open Rounds to check on VOD</b> under a set-up: the latest games with it, and the round numbers, to confirm it
   on footage before the meeting.</li>
-  <li><i>Optional, AI.</i> The <b>AI assistant</b> button has three tabs: <b>Ask</b> (chat), <b>Game plan</b> (staff), and
-  <b>Player brief</b> (translated for players). Both documents cite rows and can be copied or printed.</li>
+  <li><b>Ask the AI assistant</b> instead of reading everything. It has three tabs: <b>Ask</b> (chat), <b>Game plan</b> (staff), and
+  <b>Player brief</b> (translated for players). It uses only the report on screen, cites its rows, and an answer holding a figure
+  that is not in the report is refused.</li>
   <li><b>Copy link</b> shares this report; <b>Print or save PDF</b> gives a two-page brief.</li>
 </ol>
 
@@ -352,9 +361,9 @@ has just changed players, how far each habit can be trusted. Nothing to install:
 <table>
   <tr><th>Criterion</th><th>Where to look</th></tr>
   <tr><td>Technological implementation</td><td>The code repository: a pipeline from the official GRID feeds to 1,261 reports,
-  296 tests (259 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog, which says what each tool did (Claude Code wrote most
-  of the code before 16 December; Junie the tests and, since then, the code changes).</td></tr>
-  <tr><td>Design</td><td>This site: one flow from the opponent to a printable brief, filters, full-screen map, light and dark
+  299 tests (259 written by Junie in PyCharm), run with a no-data check on every push. Junie also wrote the new features from
+  16 December; the AI worklog says which tool did each step.</td></tr>
+  <tr><td>Design</td><td>This site: one flow from the opponent to a printable brief, an AI assistant beside each report, filters, full-screen map, light and dark
   themes, phone layout.</td></tr>
   <tr><td>Potential impact</td><td>Most 2027 rosters changed players: of the eight VCT Americas partner teams, only one kept
   its 2026 five. Try the first example above, then <a href="method.html">How the tactical numbers are made</a>.</td></tr>
@@ -1182,7 +1191,8 @@ async function openOtherSide(index, target) {
 // showRow:start
 function showRow(tag) {  // a citation scrolls the report to that row and flashes it
   const d = $("#report").contentDocument; if (!d) return;
-  let el = d.querySelector('[data-tag="' + tag + '"]');
+  const same = '[data-tag="' + tag + '"]';  // a marker on the map carries the tag too: the row comes first
+  let el = [...d.querySelectorAll(same)].find(x => !x.ownerSVGElement) || d.querySelector(same);
   if (!el && /^\\d+$/.test(tag)) el = d.querySelector('.list .row[data-n="' + tag + '"]');
   else if (!el && /^O\\d+$/.test(tag)) el = d.querySelectorAll(".oprow.spot-row")[Number(tag.slice(1)) - 1];
   else if (!el && tag === "Op") el = [...d.querySelectorAll("h2")].find(h => /Operator/.test(h.textContent));

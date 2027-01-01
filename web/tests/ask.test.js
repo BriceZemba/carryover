@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const {afterEach, beforeEach, test} = require("node:test");
 
 const handler = require("../api/ask.js");
-const {allow, answer, badTags, numbers, sameCode, unsupportedNumbers} = handler.helpers;
+const {allow, answer, askGemini, badTags, looksEnglish, numbers, sameCode, unsupportedNumbers} = handler.helpers;
 
 const envKeys = ["JUDGE_CODES", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "DAILY_CAP"];
 let savedEnv;
@@ -134,4 +134,32 @@ test("POST rejects a wrong code, unsafe slug, and empty question before fetching
   res = fakeResponse();
   await handler(makeRequest({code: "judge-code", slug: "team-cloud9", question: "  "}), res);
   assert.equal(res.statusCode, 400);
+});
+
+test("a Gemini model that times out is followed by the next model", async () => {
+  process.env.GEMINI_API_KEY = "test";
+  const asked = [];
+  global.fetch = async url => {
+    asked.push(url);
+    if (asked.length === 1) throw new Error("timeout");
+    return {ok: true, json: async () => ({candidates: [{content: {parts: [{text: "34 of 38 rounds [1]"}]}}]})};
+  };
+  assert.equal(await askGemini("system", "user"), "34 of 38 rounds [1]");
+  assert.equal(asked.length, 2);
+  assert.notEqual(asked[0], asked[1]);
+});
+
+test("a document that comes back in English is asked for again in its language", async () => {
+  const english = "- Alarmbot (Killjoy) at the B Site; 34 of 38 rounds with Killjoy; it is set before the round starts: shoot it from range or clear it with utility before the entry [1]";
+  const french = "- Alarmbot (Killjoy) au B Site ; 34 rounds sur 38 avec Killjoy ; posé avant le début du round : tirez dessus à distance ou nettoyez la zone avant d'entrer [1]";
+  assert.equal(looksEnglish(english), true);
+  assert.equal(looksEnglish(french), false);
+  const facts = "[1] Alarmbot; 34 of 38 rounds";
+  const replies = [english, french], asked = [];
+  const out = await answer(facts, "", [["Test", async (system, user) => { asked.push(user); return replies.shift(); }]], {task: "brief", language: "fr"});
+  assert.equal(out.answer, french);
+  assert.match(asked[1], /Write every sentence in French/);
+  const twice = await answer(facts, "", [["Test", async () => english]], {task: "brief", language: "fr"});
+  assert.equal(twice.answer, null);
+  assert.equal((await answer(facts, "", [["Test", async () => english]], {task: "brief"})).answer, english);
 });

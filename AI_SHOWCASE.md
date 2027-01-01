@@ -18,7 +18,7 @@ Junie had not made a mistake. The request had.
 |---|---|
 | Junie tasks, 13 to 22 December | 27: 10 for tests only, 16 code changes, 1 setup check in a fresh clone |
 | Agent time, as displayed by Junie | about 34 h; half of the tasks took 18 minutes or less |
-| Tests written by Junie | 259 of 296 |
+| Tests written by Junie | 259 of 299 |
 | Code changes corrected after review | 11 of 16, including all of the last 8 |
 
 ## The loop
@@ -32,7 +32,7 @@ flowchart LR
   D --> E["Commit and push<br/>then CI runs every test"]
 ```
 
-I chose what to build and what to drop, ran each task in PyCharm, and committed the result. Claude Code wrote the task files and reviewed the diffs; it also wrote most of the code before 16 December. Each step is a row in [AI_WORKLOG.md](AI_WORKLOG.md).
+I chose what to build and what to drop, ran each task in PyCharm, and committed the result. Claude Code wrote the task files, reviewed the diffs and wrote most of the first version, before 16 December. Each step is a row in [AI_WORKLOG.md](AI_WORKLOG.md).
 
 ![A Junie task in JetBrains Air: the request for tests of the team-change detection, and Junie's summary](docs/images/junie_task.png)
 

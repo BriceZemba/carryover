@@ -46,7 +46,7 @@ test("Site-hit rows use the selected Buy bucket and preserve its counts", () => 
 
 test("Operator angle citations use O-number tags", () => {
   const page = fs.readFileSync(path.resolve(__dirname, "../../src/carryover/site.py"), "utf8");
-  assert.ok(page.includes("let el = d.querySelector('[data-tag=\"' + tag + '\"]')"));
+  assert.ok(page.includes("const same = '[data-tag=\"' + tag + '\"]'"));
 });
 
 test("The complete inline report filter script remains valid JavaScript", () => {

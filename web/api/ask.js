@@ -14,7 +14,7 @@
 
 const crypto = require("crypto");
 
-// Fastest first; each one is tried in turn when Google answers 404 (retired), 429 (quota) or 5xx (overloaded).
+// Fastest first; each one is tried in turn when Google answers 404 (retired), 429 (quota) or 5xx (overloaded), or too late.
 const GEMINI_MODELS = [...new Set([process.env.GEMINI_MODEL || "gemini-2.5-flash-lite", "gemini-2.5-flash",
                                    "gemini-flash-lite-latest", "gemini-flash-latest"])];
 // OpenRouter tries these in order itself when one is rate-limited or down (free models are limited per minute).
@@ -32,7 +32,7 @@ const SLUG = /^(team|roster|self)-[a-z0-9-]{1,80}$/;
 const SYSTEM = [
   "You are the assistant of Carryover, a VALORANT scouting report used by coaches to prepare a match.",
   "Answer ONLY from the REPORT below. Rules:",
-  "1. Never add a player, place, agent, habit or number that is not written in the REPORT.",
+  "1. Never add a player, place, agent, habit or number that is not written in the REPORT. Call a set-up \"their own\" only when its line says Their own: Standard means usual for the league.",
   "2. Quote figures exactly as the REPORT writes them, for example \"34 of 38 rounds\" or \"89%\".",
   "3. Cite the lines you use with their tags, for example [1], [3] or [A1]. Use only tags that exist in the REPORT. When asked what to prepare or expect, start from the game plan lines [G1], [G2]... if the REPORT has them.",
   "4. If the REPORT does not answer the question, say so in one sentence and say which report would (another map, side or team).",
@@ -53,7 +53,7 @@ const TASKS = {
     "REPORT, when it happens, the tag, and for a set-up its counter idea in a few words, called a suggestion.",
     "WATCH: two or three lines starting with \"- \" on the players or the Operator to watch: who, how often, when, with tags.",
     "VOD: up to three lines starting with \"- \" naming the games and round numbers to review first, with tags.",
-    `Headings stay in English capitals. Write every line in ${LANGS[lang]}. At most about two hundred words. No other text.`,
+    `Headings stay in English capitals. Write every line in ${LANGS[lang]}, but keep place, agent and ability names in English. At most about two hundred words. No other text.`,
   ].join("\n"),
   brief: lang => [
     `Write the brief for the players in ${LANGS[lang]}, from the REPORT only: the content of the report, translated, not new advice.`,
@@ -63,7 +63,8 @@ const TASKS = {
     "ability and agent, the place, the figures, when it is set, and its counter idea, called a suggestion. End with the tag.",
     "OPERATOR: one or two lines starting with \"- \" from the [Op] and angle lines, with their tags.",
     "Keep every number, player name, agent, ability and place name exactly as written (place names such as C Site stay in",
-    `English). Headings stay in English capitals. At most about three hundred and fifty words. No other text.`,
+    "English). Headings stay in English capitals. At most about three hundred and fifty words. No other text.",
+    ...(lang === "en" ? [] : [`The REPORT is in English: translate it. Every sentence must be in ${LANGS[lang]}, counter ideas and timings included.`]),
   ].join("\n"),
 };
 const made = new Map();  // slug|task|lang -> checked document, for 6 hours on this server instance
@@ -92,6 +93,13 @@ function unsupportedNumbers(answer, facts, question) {
 function badTags(answer, facts) {
   const tags = new Set([...String(facts).matchAll(/\[([A-Za-z]*\d+|Op)\]/g)].map(m => m[1]));
   return [...String(answer).matchAll(/\[([A-Za-z]*\d+|Op)\]/g)].map(m => m[1]).filter(t => !tags.has(t));
+}
+
+// A small model sometimes copies the English lines of the report instead of translating them.
+const ENGLISH = new Set(["the", "with", "before", "and", "of", "or", "from", "by", "where", "they", "it", "is", "this", "these"]);
+function looksEnglish(text) {
+  const words = String(text).toLowerCase().match(/[a-zà-ÿ']+/g) || [];
+  return words.length >= 20 && words.filter(w => ENGLISH.has(w)).length / words.length > 0.08;
 }
 
 function factsText(report) {
@@ -155,7 +163,7 @@ async function askGemini(system, user) {
       return await geminiOnce(model, key, system, user);
     } catch (e) {
       failed.push(`${model} ${e.status || e.message}`);
-      if (!(e.status === 404 || e.status === 429 || e.status >= 500)) break;  // a timeout or bad answer: no point
+      if (!(e.status === 404 || e.status === 429 || e.status >= 500 || e.message === "timeout")) break;  // a bad answer: no point
     }
   }
   throw new Error(failed.join(", "));
@@ -191,18 +199,25 @@ function prompt(facts, question, history = []) {
     `QUESTION\n${question}`;
 }
 
-// One service: its answer, checked; one correction round if it holds a figure or tag that is not in the report.
-async function attempt(name, call, facts, question, user, known, system = SYSTEM) {
+// One service: its answer, checked; one correction round if it holds a figure or tag that is not in the report,
+// or if a document asked for in another language came back in English.
+async function attempt(name, call, facts, question, user, known, system = SYSTEM, language = "en") {
+  const faults = text => {
+    const bad = [...unsupportedNumbers(text, facts, known), ...badTags(text, facts).map(t => `[${t}]`)];
+    return {bad, english: language !== "en" && looksEnglish(text)};
+  };
   try {
-    let text = await call(system, user);
-    let bad = [...unsupportedNumbers(text, facts, known), ...badTags(text, facts).map(t => `[${t}]`)];
-    if (bad.length) {
-      text = await call(system, `${user}\n\nYour previous answer used ${bad.join(", ")}, which the REPORT does not contain. ` +
-                                  "Answer again using only figures and tags written in the REPORT.");
-      bad = [...unsupportedNumbers(text, facts, known), ...badTags(text, facts).map(t => `[${t}]`)];
+    let text = await call(system, user), {bad, english} = faults(text);
+    if (bad.length || english) {
+      text = await call(system, `${user}\n\n` +
+        (bad.length ? `Your previous answer used ${bad.join(", ")}, which the REPORT does not contain. ` +
+                      "Answer again using only figures and tags written in the REPORT. " : "") +
+        (english ? `Your previous answer was in English. Write every sentence in ${LANGS[language]}.` : ""));
+      ({bad, english} = faults(text));
     }
-    if (!bad.length) return {text};
-    return {note: `${name}: rejected after one correction (not in the report: ${bad.join(", ")})`};
+    if (!bad.length && !english) return {text};
+    return {note: bad.length ? `${name}: rejected after one correction (not in the report: ${bad.join(", ")})`
+                             : `${name}: answered in English twice`};
   } catch (e) {
     return {note: `${name}: ${e.message}`};
   }
@@ -211,7 +226,7 @@ async function attempt(name, call, facts, question, user, known, system = SYSTEM
 // The services are tried in order, but the next one starts as soon as the previous fails or after HEDGE_MS
 // without an answer, so a slow service costs seconds, not the whole wait. The first checked answer wins.
 function answer(facts, question, providers = PROVIDERS,
-                {history = [], hedgeMs = HEDGE_MS, deadlineMs = DEADLINE_MS, system = SYSTEM, task = null} = {}) {
+                {history = [], hedgeMs = HEDGE_MS, deadlineMs = DEADLINE_MS, system = SYSTEM, task = null, language = "en"} = {}) {
   const user = task ? `REPORT\n${facts}\n\nTASK\n${task}` : prompt(facts, question, history);
   const known = [question, ...history.map(t => t.q)].join("\n");
   const tried = [];
@@ -225,7 +240,7 @@ function answer(facts, question, providers = PROVIDERS,
       running += 1;
       clearTimeout(hedge);
       if (next < providers.length) hedge = setTimeout(launch, hedgeMs);
-      attempt(name, call, facts, question, user, known, system).then(r => {
+      attempt(name, call, facts, question, user, known, system, language).then(r => {
         running -= 1;
         if (done) return;
         if (r.text) return finish({answer: r.text, model: name, tried});
@@ -269,7 +284,7 @@ module.exports = async function handler(req, res) {
     .map(t => ({q: t.q.slice(0, MAX_QUESTION), a: t.a.slice(0, 1500)}));
   const t0 = Date.now();
   const out = doc
-    ? await answer(facts, "", PROVIDERS, {task: TASKS[doc](language), system: SYSTEM.replace(/\n6\. .*\n7\. .*$/, "")})
+    ? await answer(facts, "", PROVIDERS, {task: TASKS[doc](language), language, system: SYSTEM.replace(/\n6\. .*\n7\. .*$/, "")})
     : await answer(facts, q, PROVIDERS, {history: turns});
   out.ms = Date.now() - t0;
   if (doc && out.answer) made.set(key, {at: Date.now(), out: {answer: out.answer, model: out.model, tried: []}});
@@ -286,4 +301,4 @@ module.exports = async function handler(req, res) {
   return res.status(200).json(out);
 };
 
-module.exports.helpers = {numbers, unsupportedNumbers, badTags, factsText, sameCode, allow, answer, prompt, SYSTEM, TASKS, LANGS};
+module.exports.helpers = {numbers, unsupportedNumbers, badTags, factsText, sameCode, allow, answer, askGemini, looksEnglish, prompt, SYSTEM, TASKS, LANGS};
