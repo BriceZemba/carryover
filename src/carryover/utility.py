@@ -1535,7 +1535,7 @@ def lineups(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPO
             direction_labels = DBSCAN(eps=direction_eps, min_samples=1).fit_predict(directions)
             for direction_label in set(direction_labels):
                 c = at_position.iloc[np.flatnonzero(direction_labels == direction_label)]
-                round_keys = [*keys, *( ["team_id"] if "team_id" in c else [])]
+                round_keys = keys  # already holds team_id when the rounds have it
                 r = c.drop_duplicates(round_keys)
                 if len(r) < min_rounds:
                     continue
@@ -1754,7 +1754,7 @@ def spots(casts: pd.DataFrame, rounds: pd.DataFrame, min_rounds: int = MIN_SPOT_
                 by_context=by_context, outcome=outcome, line_aim=line_aim, plants=plant_counts(rounds, r),
                 plants_without=plants_without,
             ))
-    return sorted(out, key=lambda s: (-s.share, -s.rounds))
+    return sorted(out, key=lambda s: (-s.share, -s.rounds, s.agent, s.ability, s.x, s.y))
 
 
 def scope(map_name: str, team_id: str | None = None, players: list[str] | None = None,
@@ -1923,7 +1923,7 @@ def operator_profile(pr: pd.DataFrame, map_name: str, side: str, league_pr: pd.D
     return OpProfile(holders=holders[:top], spots=out[:4],
                      league_share=float((league["primary"] == "operator").mean()) if len(league) else 0.0,
                      rounds=len(pr.drop_duplicates(["series_id", "game_id", "round"])),
-                     angles=operator_angles(kills, map_name, names), league_opening=_league_opening(map_name, side),
+                     angles=operator_angles(kills, map_name, names), league_opening=_league_opening(map_name, side, league),
                      league_op_rounds=int((league["primary"] == "operator").sum()) if len(league) else 0,
                      league_rounds=len(league), team_shares=op_team_shares(league))
 
@@ -1934,9 +1934,14 @@ def op_bands(t: pd.Series) -> dict[str, float]:
     return {name: float(((t >= lo) & (t < hi)).mean()) for lo, hi, name in OP_BANDS} if len(t) else {}
 
 
-def _league_opening(map_name: str, side: str) -> float:
+def _league_opening(map_name: str, side: str, league: pd.DataFrame | None = None) -> float:
+    """Share of Operator kills that open the round, over the league's rounds given (the subject and later matches
+    are already left out of them)."""
     k = operator_kills(map_name)
     k = k[k.side == side] if "side" in k else k
+    keys = ["series_id", "game_id", "round", "player_id"]
+    if league is not None and set(keys) <= set(league.columns) and set(keys) <= set(k.columns):
+        k = k.merge(league[keys].drop_duplicates(), on=keys)
     return float(k["opening"].mean()) if "opening" in k and len(k) else float("nan")
 
 

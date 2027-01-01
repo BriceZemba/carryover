@@ -18,7 +18,7 @@ Junie had not made a mistake. The request had.
 |---|---|
 | Junie tasks, 13 to 22 December | 27: 10 for tests only, 16 code changes, 1 setup check in a fresh clone |
 | Agent time, as displayed by Junie | about 34 h; half of the tasks took 18 minutes or less |
-| Tests written by Junie | 259 of 283 |
+| Tests written by Junie | 259 of 296 |
 | Code changes corrected after review | 11 of 16, including all of the last 8 |
 
 ## The loop
@@ -65,7 +65,7 @@ None of these broke a test. They were found by reading the diff, or by counting 
 
 Every step of the project is a shared run configuration in `.idea/runConfigurations/`: building the cache, the backtest, the site, the tests and two guards against publishing match data. Anyone who opens the project gets the same ten.
 
-![PyCharm: the Tests run configuration, 248 Python tests passed](docs/images/pycharm_tests.png)
+![PyCharm: the Tests run configuration in late December, 248 Python tests passed (261 today)](docs/images/pycharm_tests.png)
 
 The Git log then shows each Junie task as one commit, usually followed by its review fixes.
 

@@ -82,6 +82,7 @@ def _configure_run(monkeypatch, tmp_path, first_rounds, later_rounds):
         return [], pd.DataFrame(), pd.DataFrame()
 
     monkeypatch.setattr(backtest, "_league_layer", fake_league_layer)
+    monkeypatch.setattr(backtest, "other_teams", lambda *args: [])
     return spot_inputs, league_agents
 
 

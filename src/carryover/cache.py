@@ -179,6 +179,8 @@ class _SeriesParser:
                 if not is_alive or pid not in self.last_pos:
                     continue
                 x, y, seen = self.last_pos[pid]
+                if seen < r["start_ts"]:  # last seen in an earlier round: no position in this one yet
+                    continue
                 self.samples.append({
                     "series_id": self.series_id,
                     "game_id": self.game_id,
@@ -284,7 +286,7 @@ class _SeriesParser:
             if game and not self.map and game.get("map"):
                 self.map = game["map"].get("name")
 
-            # Positions first, so a sample taken at this event can use them.
+            # Samples before positions: a snapshot due at an earlier time must not read this event's later position.
             self._take_plant_snapshots(t)
             if game:
                 self._take_samples(t)
@@ -337,6 +339,9 @@ class _SeriesParser:
 
 
 def _assign_casts(series_id: str, rounds: list[dict]) -> list[dict]:
+    """Give each cast its round. Casts after the round's end are left out: the supplement logs a burst of them about
+    one second after a round ends, almost all on signature abilities being reset, and casts of a voided round would
+    otherwise land in the valid round before it."""
     path = config.supplement_path(series_id)
     if not path.exists():
         return []
@@ -351,6 +356,8 @@ def _assign_casts(series_id: str, rounds: list[dict]) -> list[dict]:
         t = _ts(c["occurred_at"])
         i = bisect_right([r["start_ts"] for r in rs], t) - 1
         r = rs[i] if i >= 0 else None
+        if r and r.get("end_ts") is not None and t > r["end_ts"]:
+            continue
         frame = c.get("interpolated") or c.get("frame_before") or c.get("frame_after") or {}
         pos = frame.get("position") or {}
         view = frame.get("view") or {}

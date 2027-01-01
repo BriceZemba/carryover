@@ -86,7 +86,7 @@ def _catalog_side(side: str) -> list[dict]:
             continue
         start = lineup_start(g)
         cur = g[g.date >= start]
-        last = cur.sort_values("date").series_id.iloc[-1]
+        last = cur.sort_values(["date", "series_id"]).series_id.iloc[-1]
         lineup = sorted({str(names.get(p, p)) for p in cur[cur.series_id == last].player_id}, key=str.lower)
         for map_name, n in _rounds_by_map(cur).items():
             if n >= MIN_ROUNDS and _drawable(map_name):
@@ -100,7 +100,7 @@ def _catalog_side(side: str) -> list[dict]:
             continue
         start = lineup_start(g)
         cur = g[g.date >= start]
-        last = cur.sort_values("date").series_id.iloc[-1]
+        last = cur.sort_values(["date", "series_id"]).series_id.iloc[-1]
         lineup = sorted({str(names.get(p, p)) for p in cur[cur.series_id == last].player_id}, key=str.lower)
         for map_name, n in _rounds_by_map(cur).items():
             if n >= MIN_ROUNDS and _drawable(map_name):
@@ -113,7 +113,7 @@ def _catalog_side(side: str) -> list[dict]:
             if n < MIN_ROUNDS or not _drawable(map_name):
                 continue
             on_map = after[after["map"] == map_name]
-            first = on_map.sort_values("date").series_id.iloc[0]
+            first = on_map.sort_values(["date", "series_id"]).series_id.iloc[0]
             agents = sorted(on_map[on_map.series_id == first].agent.unique())
             base = {"kind": "roster", "side": side, "team_id": str(c["team_id"]), "team": str(teams.get(c["team_id"], c["team_id"])),
                     "map": map_name, "before": c["start"], "players": [str(p) for p in c["players"]],
@@ -156,6 +156,9 @@ def _menu(entries: list[dict]) -> dict:
         if path.exists():
             bt = pd.read_parquet(path).sum(numeric_only=True)
             trust[word] = {"agents": f"{bt.added_used / bt.added_n:.0%}", "day_one": f"{bt.x_own_used / bt.x_own_n:.0%}"}
+            for key, known in (("agents_others", True), ("day_one_others", False)):
+                c = scout.others_use(side, known)
+                trust[word][key] = f" (other teams used the same spots {c['others']:.0%} of the time)" if c else ""
     return {"teams": teams, "rosters": rosters, "self": selfs, "case": CASE, "trust": trust}
 
 
@@ -349,7 +352,7 @@ has just changed players, how far each habit can be trusted. Nothing to install:
 <table>
   <tr><th>Criterion</th><th>Where to look</th></tr>
   <tr><td>Technological implementation</td><td>The code repository: a pipeline from the official GRID feeds to 1,261 reports,
-  283 tests (259 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog, which says what each tool did (Claude Code wrote most
+  296 tests (259 written by Junie in PyCharm), run with a no-data check on every push; the AI worklog, which says what each tool did (Claude Code wrote most
   of the code before 16 December; Junie the tests and, since then, the code changes).</td></tr>
   <tr><td>Design</td><td>This site: one flow from the opponent to a printable brief, filters, full-screen map, light and dark
   themes, phone layout.</td></tr>
@@ -364,11 +367,13 @@ has just changed players, how far each habit can be trusted. Nothing to install:
 <ul>
   <li>857 series of official GRID data (VCT Americas 2025, Masters Toronto 2025, Game Changers 2025-2026); rounds per game
   match the official scores in 2,080 of 2,081 games.</li>
-  <li>A backtest on teams reshuffled in 2026, 35 on defense and 34 on attack: with the agents of the roster's first match on the map, 77% of the players'
-  "their own" set-ups were used again in its later matches on defense (37 of 48), 62% on attack (13 of 21). Before any
-  match, 41% and 19%, because players often switch agents after a move.</li>
+  <li>A backtest on teams reshuffled in 2026, 35 on defense and 34 on attack: with the agents of the roster's first match on the map, 78% of the players'
+  "their own" set-ups were used again in its later matches on defense (38 of 49). Before any match, 38% (48 of 128),
+  because players often switch agents after a move.</li>
+  <li>The control: the league's other teams used those same spots 45% and 18% of the time. On defense the players' history
+  adds 33 and 19 points; on attack no clear edge over other teams was measured, and the attack reports say so.</li>
   <li>Site calls chosen on a team's earlier matches and counted on its later ones: the called site followed in 57% of the
-  rounds with a position signal (2,062 of 3,600), against 34% for that site in all their rounds.</li>
+  rounds with a position signal (2,063 of 3,598) and 53% with a utility signal (1,530 of 2,895), against 34% for that site in all their rounds.</li>
   <li>The full method: <a href="method.html">How the tactical numbers are made</a>.</li>
 </ul>
 
@@ -377,6 +382,8 @@ has just changed players, how far each habit can be trusted. Nothing to install:
   <li>The data records where an ability was cast from and where the player looked, not where it landed: thrown utility
   is shown as lineups, a cast spot and an aim arrow, never a landing point; utility aimed on the map is left out.</li>
   <li>Counter ideas are suggestions, not plays tested against the team.</li>
+  <li>The data ends on 3 September 2026 (UTC). Patch 13.08 (13 October 2026) then reworked Corrode and took Ascent and Split out of
+  the competitive map pool: the Corrode reports describe its old layout.</li>
   <li>Only aggregates are shown, never individual casts; this demo is taken down after the judging period.</li>
 </ul>
 """)
@@ -419,7 +426,8 @@ a new roster from each player's matches on their previous teams, before the date
 <h2>Trust figures</h2>
 <p>Two measurements, both on the team changes of 2026. A held-out evaluation of those changes measures how much of a player's habit survives a move, against players who stayed. A backtest on the
 rosters reshuffled in 2026 rebuilds each roster's report from the players' history before its first match, then checks it
-against what the new team ran after its first match on each map, on each side. The figures shown on a report are the ones that apply to it.</p>
+against what the new team ran after its first match on each map, on each side. The same spots are then looked up in every
+other team's matches, to see what the figure would be without knowing these players. The figures shown on a report are the ones that apply to it.</p>
 <p>Site calls on attack reports are checked a third way: for each team and map with 4 or more series, the series are
 sorted by date, calls are chosen on the first half with the report's rule and counted on the second half.</p>
 <ul>{site_call_notes}</ul>
@@ -856,8 +864,8 @@ function renderPickers() {
     $("#agents").checked = state.agents;
     $("#agentst").textContent = "Only the agents of their first match: " + m.agents.map(title).join(", ");
     $("#agentsd").textContent = !t ? "" : state.agents
-      ? `On: only these agents. In the backtest on ${state.side}, ${t.agents} of 'their own' set-ups shown this way were used again.`
-      : `Off: day-one view, every agent the players had played. On ${state.side}, ${t.day_one} came true: players often switch agents.`;
+      ? `On: only these agents. In the backtest on ${state.side}, ${t.agents} of 'their own' set-ups shown this way were used again${t.agents_others}.`
+      : `Off: day-one view, every agent the players had played. On ${state.side}, ${t.day_one} came true${t.day_one_others}: players often switch agents.`;
   }
 }
 function frameLoading(on) {  // never show the previous opponent's report under the new opponent's name

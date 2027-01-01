@@ -8,12 +8,12 @@ Team-maps tested: 425.
 |---|---:|---:|
 | Calls chosen on the first half | 372 (on 262 team-maps) | 374 (on 247 team-maps) |
 | Calls seen again in the second half | 371 | 319 |
-| Second-half rounds with the signal | 3600 | 2895 |
-| The called site followed | 2062 of 3600 (57%) | 1530 of 2895 (53%) |
+| Second-half rounds with the signal | 3598 | 2895 |
+| The called site followed | 2063 of 3598 (57%) | 1530 of 2895 (53%) |
 | Same site in all of the team's second-half rounds (base, weighted like the line above) | 34% | 34% |
 | Mean first-half share of the calls (raw) | 69% | 66% |
 | Mean first-half expected share | 60% | 58% |
-| Calls seen in 5+ later rounds that beat the base by 10 points or more | 283 of 329 | 164 of 242 |
+| Calls seen in 5+ later rounds that beat the base by 10 points or more | 283 of 328 | 164 of 242 |
 
 The base is the share of the team's second-half attack rounds that ended with a plant at the called site, whatever the signal, weighted by each call's later rounds with the signal. These are patterns in a team's own matches, not causes.
 
@@ -23,7 +23,7 @@ The base is the share of the team's second-half attack rounds that ended with a 
 |---|---|---:|---:|
 | abyss | position | 6 | 26 of 40 (65%) |
 | abyss | utility | 8 | 27 of 38 (71%) |
-| ascent | position | 19 | 92 of 148 (62%) |
+| ascent | position | 19 | 93 of 147 (63%) |
 | ascent | utility | 26 | 94 of 176 (53%) |
 | bind | position | 30 | 161 of 303 (53%) |
 | bind | utility | 24 | 88 of 203 (43%) |
@@ -33,7 +33,7 @@ The base is the share of the team's second-half attack rounds that ended with a 
 | corrode | utility | 12 | 33 of 66 (50%) |
 | fracture | position | 15 | 84 of 149 (56%) |
 | fracture | utility | 12 | 44 of 83 (53%) |
-| haven | position | 87 | 508 of 891 (57%) |
+| haven | position | 87 | 508 of 890 (57%) |
 | haven | utility | 88 | 317 of 625 (51%) |
 | icebox | position | 20 | 115 of 198 (58%) |
 | icebox | utility | 15 | 73 of 123 (59%) |

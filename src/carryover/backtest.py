@@ -9,6 +9,8 @@ map where that team then played at least MIN_ROUNDS rounds on the side tested (d
 
 recall     share of the team's later main spots (shown in the report: top PER_AGENT per agent) that a report had
 precision  share of a report's spots, for the agents from the first match on that map, that the team later used
+control    for each "their own" spot, how often the league's other teams then used that same spot under the same
+           rule: what the figure would be if the spot had nothing to do with these players
 
 Writes aggregates to eval/report_backtest.md.  Usage:  python -m carryover.backtest
 """
@@ -17,15 +19,17 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime
+from types import SimpleNamespace
 
 import pandas as pd
 import numpy as np
 
 from . import config, habits, utility
 from .moves import moves
-from .scout import _is_own, _league_layer, _same, shown
+from .scout import _is_own, _league_layer, _same_setup, shown
 
 MIN_ROUNDS = 20
+ROUND = ["series_id", "game_id", "round"]
 OUT = config.REPO_ROOT / "eval" / "report_backtest.md"
 
 
@@ -60,7 +64,7 @@ def first_series(rounds: pd.DataFrame) -> tuple[str | None, list[str]]:
     """Return the earliest series and its agents, matching the coach page's first-match restriction."""
     if rounds.empty:
         return None, []
-    first = rounds.sort_values("date").series_id.iloc[0]
+    first = rounds.sort_values(["date", "series_id"]).series_id.iloc[0]
     agents = sorted(rounds.loc[rounds.series_id == first, "agent"].unique())
     return first, agents
 
@@ -84,8 +88,86 @@ def bt_path(side: str):
     return config.CACHE_DIR / habits.DERIVED / f"{name}.parquet"
 
 
-def run(side: str = "defender") -> pd.DataFrame:
+def calls_path(side: str):
+    """One row per 'their own' spot: whether the team used it, and the share of other teams that did."""
+    return bt_path(side).with_name(bt_path(side).stem + "_calls.parquet")
+
+
+def used_by(x, casts: pd.DataFrame) -> bool:
+    """Did these casts include the spot x? The rule of the backtest: one agent's casts of the same ability, grouped
+    like the report's spots, in at least 2 rounds, with their centre on the same set-up as x."""
+    from sklearn.cluster import DBSCAN
+
+    for _, g in casts[casts.ability == x.ability].groupby("agent"):
+        if len(g) < 2:
+            continue
+        labels = DBSCAN(eps=utility.SPOT_RADIUS, min_samples=2).fit_predict(g[["x", "y"]].to_numpy())
+        for label in set(labels) - {-1}:
+            c = g[labels == label]
+            if len(c.drop_duplicates(ROUND)) < 2:
+                continue
+            aim = None
+            if x.ability in utility.WALL_LINES:
+                vx, vy = (pd.to_numeric(c[k], errors="coerce").to_numpy(float) for k in ("view_x", "view_y"))
+                seen = np.isfinite(vx) & np.isfinite(vy) & (np.hypot(vx, vy) > 0)
+                aim, _ = utility.circular_stats(np.arctan2(vy[seen], vx[seen]))
+            if _same_setup(x, SimpleNamespace(ability=x.ability, x=float(c.x.median()), y=float(c.y.median()),
+                                              line_aim=aim)):
+                return True
+    return False
+
+
+def other_teams(map_name: str, cohort: dict, side: str, n: int) -> list[tuple[set, pd.DataFrame, pd.DataFrame | None]]:
+    """The control group on one map: every other team in the same period with none of the five players and at least
+    MIN_ROUNDS rounds after its own first match. For each: the agents of that first match, its later casts, and those
+    casts cut to the subject's number of rounds n (None when it played fewer)."""
+    casts, rounds = utility.scope(map_name, after=cohort["start"], side=side, exclude_team=cohort["team_id"])
+    out = []
+    for _, mine in rounds.groupby("team_id"):
+        if mine.player_id.isin(cohort["players"]).any():
+            continue
+        first, agents = first_series(mine)
+        mine = mine[mine.series_id != first]
+        order = mine[ROUND + ["date"]].drop_duplicates().sort_values(["date", *ROUND])
+        if len(order) < MIN_ROUNDS:
+            continue
+        own = casts[casts.player_id.isin(mine.player_id.unique())].merge(mine[ROUND + ["player_id"]],
+                                                                       on=ROUND + ["player_id"])
+        out.append((set(agents), own, own.merge(order.head(n)[ROUND], on=ROUND) if len(order) >= n else None))
+    return out
+
+
+def control_rows(spots: list, kind: str, used: list[bool], others: list, base: dict) -> list[dict]:
+    """For each spot: did the team use it, and what share of the other teams did. With the agents of the first match
+    known, only teams that also played that agent in theirs are compared."""
     rows = []
+    for x, hit in zip(spots, used):
+        peers = [o for o in others if kind == "before" or x.agent in o[0]]
+        every = [used_by(x, casts) for _, casts, _ in peers]
+        equal = [used_by(x, cut) for _, _, cut in peers if cut is not None]
+        rows.append({**base, "kind": kind, "agent": x.agent, "ability": x.ability, "hit": bool(hit),
+                     "others": len(every), "others_share": float(np.mean(every)) if every else np.nan,
+                     "equal": len(equal), "equal_share": float(np.mean(equal)) if equal else np.nan})
+    return rows
+
+
+def compare_with_others(calls: pd.DataFrame, kind: str, share: str = "others_share", reps: int = 4000) -> dict | None:
+    """Their use of the spots against the other teams' use of the same spots, with a 95% interval that resamples
+    teams."""
+    rows = calls[(calls.kind == kind) & calls[share].notna()] if len(calls) else calls
+    if not len(rows):
+        return None
+    gap = rows.hit.astype(float) - rows[share]
+    codes, teams = pd.factorize(rows.team_id)
+    total, count = np.bincount(codes, weights=gap), np.bincount(codes)
+    drawn = np.random.default_rng(0).integers(0, len(teams), size=(reps, len(teams)))
+    boots = total[drawn].sum(axis=1) / count[drawn].sum(axis=1)
+    return {"spots": len(rows), "team": float(rows.hit.mean()), "others": float(rows[share].mean()),
+            "gap": float(gap.mean()), "lo": float(np.percentile(boots, 2.5)), "hi": float(np.percentile(boots, 97.5))}
+
+
+def run(side: str = "defender") -> pd.DataFrame:
+    rows, calls = [], []
     for c in cohorts():
         pr = habits.player_rounds()
         mine = pr[(pr.team_id == c["team_id"]) & (pr.side == side)]
@@ -115,7 +197,7 @@ def run(side: str = "defender") -> pd.DataFrame:
             L, L_casts, L_pr = _league_layer(
                 map_name, agents, c["start"], exclude_players=c["players"], side=side)
             A = shown(actual)
-            hit = lambda x, pool: any(_same(x, y) for y in pool)  # noqa: E731
+            hit = lambda x, pool: any(_same_setup(x, y) for y in pool)  # noqa: E731
             # (a) the report exactly as a coach would see it before the first match, evaluated on those same
             # later matches: the players' set-ups on every agent they played, plus the league standards.
             LX, LX_casts, LX_pr = (_league_layer(
@@ -126,6 +208,11 @@ def run(side: str = "defender") -> pd.DataFrame:
             p_only = [x for x in P if _is_own(x, L, utility.league_rate(x, L_casts, L_pr))]
             a_not_l = [x for x in A if not hit(x, L)]         # team spots the league report misses
             covered = {x.agent for x in P}
+            if x_own or p_only:
+                others = other_teams(map_name, c, side, n)
+                base = {"team_id": c["team_id"], "map": map_name}
+                calls += control_rows(p_only, "agents", [hit(x, actual) for x in p_only], others, base)
+                calls += control_rows(x_own, "before", [hit(x, actual) for x in x_own], others, base)
             rows.append({
                 "team_id": c["team_id"], "start": c["start"], "map": map_name,
                 "rounds_after": n, "history_rounds": len(p_pr[["series_id", "game_id", "round"]].drop_duplicates()),
@@ -147,10 +234,30 @@ def run(side: str = "defender") -> pd.DataFrame:
             })
     df = pd.DataFrame(rows)
     df.to_parquet(bt_path(side), index=False)
+    pd.DataFrame(calls).to_parquet(calls_path(side), index=False)
     return df
 
 
-def _section(df: pd.DataFrame, side: str) -> list[str]:
+def _control_section(calls: pd.DataFrame, side: str) -> list[str]:
+    lines = ["### Control: the same spots, other teams", "",
+             "Would any team have used these spots? For each 'their own' spot, the same rule is applied to every other "
+             "team on the same map and period (none of the five players, at least "
+             f"{MIN_ROUNDS} {utility.SIDES[side]} rounds after its own first match). With the agents of the first match "
+             "known, only teams that also played that agent are compared. Equal rounds: each other team is cut to the "
+             "number of rounds the roster played. Spots with no comparable team are left out, so the first column can "
+             "differ from the table above. 95% intervals resample teams.", "",
+             "| 'Their own' spots | Spots compared | Used by the roster | Used by the other teams | Gap in points |",
+             "|---|---|---|---|---|"]
+    for kind, label in (("agents", "Agents of the first match"), ("before", "Before the first match, every agent")):
+        for share, extra in (("others_share", ""), ("equal_share", ", equal rounds")):
+            c = compare_with_others(calls, kind, share)
+            if c:
+                lines.append(f"| {label}{extra} | {c['spots']} | {c['team']:.0%} | {c['others']:.0%} | "
+                             f"{c['gap'] * 100:+.0f} ({c['lo'] * 100:+.0f} to {c['hi'] * 100:+.0f}) |")
+    return lines + [""]
+
+
+def _section(df: pd.DataFrame, side: str, calls: pd.DataFrame | None = None) -> list[str]:
     from .evaluate import wilson
 
     def rate(k: int, n: int) -> str:
@@ -168,9 +275,10 @@ def _section(df: pd.DataFrame, side: str) -> list[str]:
         f"(held out from all tuning), each with at least {MIN_ROUNDS} {word} rounds on that map after its first match. "
         f"In {(df.history_rounds == 0).sum()} of them the players had no {word} rounds on that map before the change.",
         "",
-        f"Main spots: the team's {word} set-up spots after its first match on that map (top 4 per agent, used in at least 15% of rounds). "
-        "A spot counts as predicted when a report showed the same ability within 6 m. A shown spot counts as used when "
-        f"the team then cast the same ability within 6 m in at least 2 {word} rounds. League standards are built from "
+        f"Main spots: the team's {word} set-up spots after its first match on that map (top 4 per agent, ties kept, used in at least 15% of rounds). "
+        "A spot counts as predicted when a report showed the same ability within 6 m "
+        f"(Toxic Screen: within {utility.WALL_SAME_M} m and {utility.WALL_SAME_DEG} degrees of aim). A shown spot counts as used when "
+        f"the team then set the same thing, by that rule, in at least 2 {word} rounds. A team is followed to the end of the data, later line-up changes included. League standards are built from "
         "every other player in the league before the change (the five players excluded), as in the report. "
         "Pooled over cases, Wilson 95% intervals.",
         "",
@@ -202,6 +310,7 @@ def _section(df: pd.DataFrame, side: str) -> list[str]:
         f"| Player-history 'their own' spots (no shown standard within 6 m; Toxic Screen within {utility.WALL_SAME_M} m and {utility.WALL_SAME_DEG} degrees of aim; league rate below {utility.OWN_MAX_LEAGUE:.0%}) that the team then used | {rate(s.added_used, s.added_n)} |",
         f"| Main spots the league report missed that the player report had | {rate(s.missed_found, s.missed_by_league)} |",
         "",
+        *(_control_section(calls, side) if calls is not None and len(calls) else []),
         "### Lineups: the throws they repeat",
         "",
         "The players' history, restricted to the agents from the roster's first match on that map. A lineup is used "
@@ -221,11 +330,17 @@ def write(dfs: dict[str, pd.DataFrame]) -> str:
              f"Generated by `python -m carryover.backtest` on {datetime.now():%Y-%m-%d}. Aggregates only. "
              "Defense first; attack uses the same method on attack rounds.", ""]
     for side, df in dfs.items():
-        lines += _section(df, side)
+        lines += _section(df, side, pd.read_parquet(calls_path(side)) if calls_path(side).exists() else None)
     text = "\n".join(lines)
     OUT.write_text(text, encoding="utf-8")
     return text
 
 
 if __name__ == "__main__":
-    print(write({side: run(side) for side in ("defender", "attacker")}))
+    import sys
+
+    sides = [a for a in sys.argv[1:] if a in utility.SIDES] or list(utility.SIDES)
+    for name in sides:
+        run(name)
+    if all(bt_path(name).exists() for name in utility.SIDES):
+        print(write({name: pd.read_parquet(bt_path(name)) for name in utility.SIDES}))

@@ -197,19 +197,27 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     return ((c - h) / den, (c + h) / den)
 
 
-def mean_ci(x: pd.Series, reps: int = 2000, seed: int = 0) -> tuple[float, float, float]:
-    """Mean with a bootstrap 95% interval, resampling players (rows of one player move together)."""
+def mean_ci(x: pd.Series, players: pd.Series | None = None, reps: int = 20000,
+            seed: int = 0) -> tuple[float, float, float]:
+    """Mean with a bootstrap 95% interval. With players given, players are resampled, so the moves of one player
+    stay together; without them each row counts as its own unit."""
     if len(x) == 0:
         return (math.nan, math.nan, math.nan)
     rng = np.random.default_rng(seed)
     v = x.to_numpy()
-    boots = rng.choice(v, size=(reps, len(v)), replace=True).mean(axis=1)
+    if players is None:
+        boots = rng.choice(v, size=(reps, len(v)), replace=True).mean(axis=1)
+    else:
+        codes, names = pd.factorize(players)
+        total, count = np.bincount(codes, weights=v), np.bincount(codes)
+        drawn = rng.integers(0, len(names), size=(reps, len(names)))
+        boots = total[drawn].sum(axis=1) / count[drawn].sum(axis=1)
     return float(v.mean()), float(np.percentile(boots, 2.5)), float(np.percentile(boots, 97.5))
 
 
-def _gain(x: pd.Series) -> str:
-    m, lo, hi = mean_ci(x)
-    return "-" if math.isnan(m) else f"{m:+.3f} ({lo:+.3f} to {hi:+.3f}; n={len(x)})"
+def _gain(rows: pd.DataFrame) -> str:
+    m, lo, hi = mean_ci(rows.gain, rows.player_id)
+    return "-" if math.isnan(m) else f"{m:+.3f} ({lo:+.3f} to {hi:+.3f}; n={len(rows)})"
 
 
 def _rate(s: pd.Series) -> str:
@@ -236,8 +244,8 @@ def summarise(df: pd.DataFrame, moves_filter, stays_filter) -> pd.DataFrame:
         share = mv.gain.mean() / st.gain.mean() if len(mv) and len(st) and st.gain.mean() > 0 else math.nan
         rows.append({
             "Habit": habit,
-            "Movers: gain over league (bits/round)": _gain(mv.gain),
-            "Stayers: gain over league": _gain(st.gain),
+            "Movers: gain over league (bits/round)": _gain(mv),
+            "Stayers: gain over league": _gain(st),
             "Carryover share": "-" if math.isnan(share) else f"{share:.2f}",
             "Movers: same top value": _rate(mv.hit >= 0.5),
             "League guess right (movers)": _rate(mv.prior_hit >= 0.5),
@@ -283,7 +291,7 @@ def write_results(df: pd.DataFrame, alpha: int, scores: dict) -> str:
         "",
         "Question: after a team change, does scouting a player's old team still tell a coach more than the league average does?",
         "",
-        "- **Gain over league**: bits per round by which the player's old-side rounds (smoothed toward the league) predict their new-side rounds better than the league distribution for their role (and map) does. The player's own rounds are removed from the league distribution. 0 means no better than the league. Mean over players, bootstrap 95% interval.",
+        "- **Gain over league**: bits per round by which the player's old-side rounds (smoothed toward the league) predict their new-side rounds better than the league distribution for their role (and map) does. The player's own rounds are removed from the league distribution. 0 means no better than the league. Mean over players, bootstrap 95% interval that resamples players. The league distribution, the zones and the players' new matches come from the same two seasons, so the league reference also knows what happened later: a coach's own reference would know less.",
         "- **Stayers**: players who did not change teams, their stint split at its longest break.",
         "- **Carryover share** = movers' gain / stayers' gain. 1 means the habit is as useful after a move as without one.",
         "- **Same top value**: share of players whose most frequent value is the same on both sides (averaged over maps for zones). **League guess right**: the league's most frequent value equals the player's new top value.",
@@ -330,9 +338,9 @@ def badges(rows: pd.DataFrame | None = None, year: str = "2026") -> dict[str, di
     pp = pp[pp.year == year]
     out = {}
     for habit in HABITS:
-        mv = pp[(pp.habit == habit) & (pp.kind == "move")].gain
+        mv = pp[(pp.habit == habit) & (pp.kind == "move")]
         st = pp[(pp.habit == habit) & (pp.kind == "stay")].gain
-        m, lo, _ = mean_ci(mv)
+        m, lo, _ = mean_ci(mv.gain, mv.player_id)
         s = st.mean()
         share = m / s if s > 0 else math.nan
         if s < 0.02:

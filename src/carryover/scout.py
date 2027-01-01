@@ -10,7 +10,7 @@ Two subjects:
                python -m carryover.scout --players sarie,yunie,gia,leelee,marceline --map lotus --before 2026-07-13
 
 Roster mode with --check-team compares the report with what that team then actually did.
-Writes one self-contained HTML file (no external assets) under cache/reports/ (git-ignored).
+Writes one HTML file (the only outside request is for its web fonts) under cache/reports/ (git-ignored).
 """
 
 from __future__ import annotations
@@ -46,11 +46,14 @@ THIN_SERIES = 3  # fewer series than this on an agent: flagged as thin evidence
 # --- selection and comparison -------------------------------------------------------------
 
 def shown(spots: list[Spot]) -> list[Spot]:
-    """Spots worth a coach's attention: share above MIN_SHARE, the top PER_AGENT per agent, busiest agent first."""
+    """Spots worth a coach's attention: share above MIN_SHARE, the top PER_AGENT per agent, busiest agent first.
+    Spots level with the last one kept are kept too: which of two equal spots is dropped must not depend on the order
+    of the rows."""
     keep = [s for s in spots if s.share >= MIN_SHARE]
     per_agent: dict[str, list[Spot]] = {}
     for agent in dict.fromkeys(s.agent for s in keep):
-        per_agent[agent] = sorted([s for s in keep if s.agent == agent], key=lambda s: -s.share)[:PER_AGENT]
+        ranked = sorted([s for s in keep if s.agent == agent], key=lambda s: -s.share)
+        per_agent[agent] = [s for s in ranked if s.share >= ranked[:PER_AGENT][-1].share]
     # Busiest agent first, judged on the spots actually kept (a spot dropped by the cap does not count).
     weight = {a: max(s.of_rounds for s in ss) for a, ss in per_agent.items()}
     return [s for agent in sorted(per_agent, key=lambda a: -weight[a]) for s in per_agent[agent]]
@@ -61,6 +64,7 @@ def _same(a: Spot, b: Spot) -> bool:
 
 
 def _same_setup(a: Spot, b: Spot) -> bool:
+    """The same set-up: within 6 m, or for a wall within WALL_SAME_M metres and WALL_SAME_DEG degrees of aim."""
     if a.ability != b.ability:
         return False
     if a.ability in utility.WALL_LINES:
@@ -77,8 +81,8 @@ def compare(pred: list[Spot], actual: list[Spot]) -> dict:
     played = {s.agent for s in actual}
     p_played = [s for s in p if s.agent in played]
     return {
-        "recall": (sum(any(_same(x, y) for y in p) for x in a), len(a)),
-        "precision": (sum(any(_same(x, y) for y in actual) for x in p_played), len(p_played)),
+        "recall": (sum(any(_same_setup(x, y) for y in p) for x in a), len(a)),
+        "precision": (sum(any(_same_setup(x, y) for y in actual) for x in p_played), len(p_played)),
         "agents": sorted(played),
     }
 
@@ -233,7 +237,7 @@ def _league_rate_phrase(item: Item) -> str:
 # Site calls chosen on a team's earlier matches, counted on its later ones: from eval/site_calls.md
 # (python -m carryover.calltest). Rerun it and update these figures when the rule or the data changes.
 SITE_CALL_TRUST = {
-    "position": {"hits": 2062, "rounds": 3600, "base": 0.34, "calls": 372, "beat": 283, "enough": 329},
+    "position": {"hits": 2063, "rounds": 3598, "base": 0.34, "calls": 372, "beat": 283, "enough": 328},
     "utility": {"hits": 1530, "rounds": 2895, "base": 0.34, "calls": 374, "beat": 164, "enough": 242},
 }
 SITE_CALL_TEAM_MAPS = 425  # team-maps with 4+ series tested in eval/site_calls.md
@@ -253,6 +257,24 @@ def site_call_trust() -> list[tuple[str, str, str]]:
     return out
 
 
+def others_use(side: str, agents_known: bool) -> dict | None:
+    """The backtest's control: how often the league's other teams used the same 'their own' spots."""
+    from . import backtest
+
+    path = backtest.calls_path(side)
+    if not path.exists():
+        return None
+    return backtest.compare_with_others(pd.read_parquet(path), "agents" if agents_known else "before")
+
+
+def _others_text(side: str, agents_known: bool) -> str:
+    c = others_use(side, agents_known)
+    if c is None:
+        return ""
+    text = f" Other teams then used those same spots {c['others']:.0%} of the time"
+    return text + ("." if c["lo"] > 0 else f": on {utility.SIDES[side]} no clear difference was measured.")
+
+
 def _trust(roster: bool, agents_known: bool = False, side: str = "defender") -> list[tuple[str, str, str]]:
     """Measured trust, from the held-out evaluation and the roster backtest (cache), as (value, title, text).
     Roster mode gets the roster numbers; team mode only what applies to a team that stayed together."""
@@ -267,7 +289,7 @@ def _trust(roster: bool, agents_known: bool = False, side: str = "defender") -> 
                         "of 'their own' calls came true",
                         f"{int(d.added_used)} of {int(d.added_n)} 'their own' set-ups, for the agents of the roster's first "
                         f"match, were used again in its later matches, across the {teams} rosters reshuffled in 2026 that "
-                        f"could be tested on {utility.SIDES[side]}."))
+                        f"could be tested on {utility.SIDES[side]}." + _others_text(side, True)))
             out.append((f"{d.recall_both / d.main:.0%}",
                         "of a new roster's main set-ups were in its report",
                         f"{int(d.recall_both)} of {int(d.main)} main set-ups, coloured or grey, once their agents were "
@@ -278,7 +300,7 @@ def _trust(roster: bool, agents_known: bool = False, side: str = "defender") -> 
                         f"{int(d.x_own_used)} of {int(d.x_own_n)} across the {teams} rosters reshuffled in 2026 that could be "
                         f"tested on {utility.SIDES[side]}: players "
                         f"often switch agents after a move. Set the agents seen in their first match and this rises to "
-                        f"{d.added_used / d.added_n:.0%}."))
+                        f"{d.added_used / d.added_n:.0%}." + _others_text(side, False)))
             out.append((f"{d.x_recall / d.main:.0%}",
                         "of a new roster's main set-ups were in its report",
                         f"{int(d.x_recall)} of {int(d.main)} main set-ups, coloured or grey, before any match; "
@@ -423,6 +445,7 @@ def _markers(r: Report) -> str:
             angle = math.radians(s.aim)
             ax, ay = (float(c) for c in _uv(r.map_name, s.x + math.cos(angle) * utility.ARROW_LEN,
                                              s.y + math.sin(angle) * utility.ARROW_LEN))
+            ax, ay = ax + u - tu, ay + v - tv  # keep the aim when the marker was moved off a neighbour
             length = math.hypot(ax - u, ay - v)
             if length:
                 ex, ey = (ax - u) / length, (ay - v) / length
@@ -1165,7 +1188,8 @@ def _retakes_section(r: Report) -> str:
         relation = _rate_relation(rate, league["share"]) if league["total"] else "compared with"
         league_pct = f"{league['share']:.0%} ({league['won']} of {league['total']})" if league["total"] else "no league figure (0 of 0)"
         retake_possessive = "Our" if r.self_scout else "Their"
-        call = (f"{retake_possessive} {site['zone']} retake: {site['won']} of {retake_plants}, {relation} the league's "
+        call = (f"{retake_possessive} {site['zone']} retake: no plant with a defender still alive." if not retake_plants else
+                f"{retake_possessive} {site['zone']} retake: {site['won']} of {retake_plants}, {relation} the league's "
                 f"{league['share']:.0%}." if league["total"] else
                 f"{retake_possessive} {site['zone']} retake: {site['won']} of {retake_plants}, no league figure.")
         defuse = _defuse_text(site)
@@ -1486,7 +1510,7 @@ def _rows(r: Report) -> str:
         num = (f'<span class="num ringed">{it.n}</span>' if it.layer == "league"
                else f'<span class="num f{FAMILIES.index(s.family)}">{it.n}</span>')
         counter = (f'<div class="counter"><b>{"What an opponent may try" if r.self_scout else "Counter idea"}:</b> '
-                   f'{html.escape(_counter(_display_spot(it), r.side, it.layer))}</div>'
+                   f'{html.escape(_counter(_display_spot(it), r.side, it.layer, it.league_rate))}</div>'
                    if it.layer != "league" else "")
         reason = (f'<div class="reason">{html.escape(_item_reason(it))}</div>' if it.layer != "league" else "")
         plant = (f'<div class="plant-line">{html.escape(_plant_line(s.plants, getattr(s, "plants_without", {})))}</div>'
@@ -1516,7 +1540,7 @@ def _tooltip_data(r: Report) -> str:
             "w": f"{frac:.0%} of casts {band}",
             "p": "League reference, all other teams" if it.layer == "league" else "By " + " / ".join(s.players),
         }
-    return json.dumps(data)
+    return json.dumps(data).replace("<", "\\u003c")  # a name must not be able to close the script element
 
 
 def _filters(r: Report) -> str:
@@ -2327,7 +2351,7 @@ def facts(r: Report) -> dict:
         outcome = None
         if it.layer != "league":
             line += (f" {'What an opponent may try' if r.self_scout else 'Counter idea'} (a suggestion, not a tested "
-                     f"play): {_counter(display_spot, r.side, it.layer)}")
+                     f"play): {_counter(display_spot, r.side, it.layer, it.league_rate)}")
             outcome = _overall_outcome(s.outcome)
             if r.side == "attacker" and s.plants:
                 line += " " + _plant_line(s.plants, getattr(s, "plants_without", {})) + "."
@@ -2436,7 +2460,9 @@ def facts(r: Report) -> dict:
             if site.get("retake_setup") is not None:
                 row_text += " " + _retake_setup_text(site["retake_setup"])
             retake_possessive = "Our" if r.self_scout else "Their"
-            call_text = (f"{retake_possessive} {site['zone']} retake: {site['won']} of {retake_plants}, {relation} "
+            call_text = (f"{retake_possessive} {site['zone']} retake: no plant with a defender still alive."
+                         if not retake_plants else
+                         f"{retake_possessive} {site['zone']} retake: {site['won']} of {retake_plants}, {relation} "
                          f"the league's {league['share']:.0%}." if league["total"] else
                          f"{retake_possessive} {site['zone']} retake: {site['won']} of {retake_plants}, no league figure.")
             lines.append(f"[R{n}] {site['zone']} · {row_text} {call_text}")
@@ -3407,11 +3433,11 @@ def roster_report(players: list[str], map_name: str, before: str, check_team: st
         actual = shown(actual_all)
         mine = [it.spot for it in items if it.layer != "league"]
         ref = [it.spot for it in items if it.layer == "league"]
-        found_own = sum(any(_same(a, p) for p in mine) for a in actual)
-        found_any = sum(any(_same(a, p) for p in mine + ref) for a in actual)
+        found_own = sum(any(_same_setup(a, p) for p in mine) for a in actual)
+        found_any = sum(any(_same_setup(a, p) for p in mine + ref) for a in actual)
         played = {s.agent for s in actual}
         p_played = [s for s in mine if s.agent in played]
-        used = sum(any(_same(p, a) for a in actual_all) for p in p_played)  # as in the backtest
+        used = sum(any(_same_setup(p, a) for a in actual_all) for p in p_played)  # as in the backtest
         name = teams[team_id]
         report.check = {
             "title": f"Checked against what {name} then did",
@@ -3420,7 +3446,8 @@ def roster_report(players: list[str], map_name: str, before: str, check_team: st
                  f"{name} then played {a_pr.series_id.nunique()} series on {map_name.title()} ({_rounds(a_pr)} {word} rounds, "
                  f"{_span(a_pr)}) with " + ", ".join(sorted(x.title() for x in played)) + "."),
                 (f"{found_any} of {len(actual)}", "with the league reference added",
-                 "Main set-ups that appear in this report, coloured or grey (same ability, within 6 m)."),
+                 "Main set-ups that appear in this report, coloured or grey "
+                 "(same ability, within 6 m; Viper's wall: 15 m and 20 degrees of aim)."),
                 (f"{used} of {len(p_played)}", "predicted set-ups were run",
                  "Of the coloured set-ups for the agents they actually played, how many they then used at least twice."),
             ],
