@@ -4,6 +4,10 @@
 
 **Your opponent changed three players? Carryover shows where they will set up their utility, which throws they repeat, who will hold the Operator, and how far to trust each line.**
 
+**Watch the demo video (2 min 25): https://youtu.be/aIa3e5BOgQk** · **Try it: https://carryover-ten.vercel.app**
+
+[![Demo video of Carryover on YouTube, 2 minutes 25](docs/images/video_thumbnail.png)](https://youtu.be/aIa3e5BOgQk)
+
 **In plain words.** VALORANT is played five against five. Defenders hide gadgets, such as a small alarm robot, and the team that knows where they are can avoid them. When a team changes its players, its old matches no longer show what it will do. Carryover looks at what each player did on their previous teams, draws it on a map, and lets the coach ask questions about it.
 
 It is a VALORANT scouting report for coaches, built for the moment a roster is new. It reads each new player's matches on their previous teams, keeps the league's standard set-ups apart from what these players do differently, and says how much of that held up on real 2026 roster changes. Established teams, and Cloud9's own matches, get the same report.
@@ -18,7 +22,7 @@ Built for the Cloud9 x JetBrains: Sky's The Limit Hackathon 2026, Category 1 (VA
 
 ![The AI assistant answers "Where will they put the Alarmbot, and what should we do?" beside the report, and a click on its source opens the matching row](docs/images/ai_assistant.png)
 
-**Live demo: https://carryover-ten.vercel.app** (no install; aggregates only; a [guided tour for judges](https://carryover-ten.vercel.app/judges.html)) · Demo video: [FILL: YouTube link, length]
+**Live demo: https://carryover-ten.vercel.app** (no install; aggregates only; a [guided tour for judges](https://carryover-ten.vercel.app/judges.html))
 
 [![Coach page: pick a new roster or an established team, the opponent, the side and the map; the report opens below](docs/images/coach_page.png)](https://carryover-ten.vercel.app)
 
@@ -49,7 +53,7 @@ Built for the Cloud9 x JetBrains: Sky's The Limit Hackathon 2026, Category 1 (VA
 | Design | Is it a complete, coherent product experience, not just a technical proof of concept? | The [live demo](https://carryover-ten.vercel.app) and its [For judges](https://carryover-ten.vercel.app/judges.html) tour: one flow from finding the opponent to a printable briefing, a full-screen map, light and dark themes, works on a phone; an [AI assistant](#the-ai-assistant) that answers the coach and writes the game plan; [What a coach gets](#what-a-coach-gets) and the screenshots above |
 | Potential Impact | Is there a credible, specific case for a real problem and audience, solved as demonstrated? | [Why it matters](#why-it-matters) (40 of the 74 teams that played in 2026 took in two or more new players; 7 of the 8 Americas partner teams changed players for 2027), [What Category 1 asks, and where the report answers it](#what-category-1-asks-and-where-the-report-answers-it), [What we measured](#what-we-measured) (held-out results, backtest on 35 reshuffled teams on defense and 34 on attack, site calls checked on later matches, Cloud9 GC case), [Three people tried it](#three-people-tried-it) (timed tasks, scores and criticism) |
 | Quality of the Idea | How creative and novel is it, and how does it differ from existing concepts? | [How it differs](#how-it-differs) |
-| Presentation | Does the video show it working end to end, and say what problem it solves, for whom, and why it matters? | Demo video above; this README's first screen |
+| Presentation | Does the video show it working end to end, and say what problem it solves, for whom, and why it matters? | [Demo video](https://youtu.be/aIa3e5BOgQk), 2:25; this README's first screen |
 
 ## Why it matters
 
