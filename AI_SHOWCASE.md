@@ -12,6 +12,13 @@ Round 25 is the first round of overtime, and it is not a pistol round: every pla
 
 Junie had not made a mistake. The request had.
 
+## The short version
+
+- **Where it made me faster:** in seven days, 16 to 22 December, Junie delivered 16 code changes. The 16 tests of the AI assistant, in Python and JavaScript, took it 6 min 23 s.
+- **The prompt that worked:** it asked for the block, and for a test that stops the block from saying anything the page does not prove. [See the task](#one-task-from-the-prompt-to-the-page)
+- **The bug an agent caught:** a test by Junie showed that the report ordered agents using set-ups it no longer displayed. [See how](#start-with-tests-then-hand-over-the-code)
+- **The change that was rejected:** a hand-written minifier, added to get under a size limit. [See why](#three-things-the-review-caught)
+
 ## In numbers
 
 | | |
@@ -32,11 +39,31 @@ flowchart LR
   D --> E["Commit and push<br/>then CI runs every test"]
 ```
 
-I chose what to build and what to drop, ran each task in PyCharm, and committed the result. Claude Code wrote the task files, reviewed the diffs and wrote most of the first version, before 16 December. Each step is a row in [AI_WORKLOG.md](AI_WORKLOG.md).
+- **Who does what.** I chose what to build and what to drop, ran each Junie task from the JetBrains Air plugin in PyCharm, and committed the result. Claude Code wrote the task files, reviewed the diffs and wrote most of the first version, before 16 December.
+- **Context.** Junie reads [`.junie/guidelines.md`](.junie/guidelines.md) first: never touch the licensed data, stay inside the files the task names, end by running both test suites. The task file adds the rules of that one change and how to check it.
+- **Review.** Green tests are where the review starts. Each step, with what was kept or fixed, is a row in [AI_WORKLOG.md](AI_WORKLOG.md).
 
 ![A Junie task in JetBrains Air: the request for tests of the team-change detection, and Junie's summary](docs/images/junie_task.png)
 
 *One of the first tasks: tests on hand-made files, with no real match data.*
+
+## One task, from the prompt to the page
+
+A coach with little time should not have to scroll to find the main points. On 21 December, the task was a "Game plan" at the top of each report. This is how the prompt began, and the test it asked for:
+
+> Add a "Game plan" block at the top of each report: 5 or 6 lines a coach can read in 30 seconds, each taken by a fixed rule from a section below, with its counts and a link to that section.
+>
+> [...] a test that each game-plan figure string is also found in its section's text (no line may say something its section does not).
+
+**What Junie delivered** in 1 h 49 min: the rules, the block, its links and 11 new tests, in one commit ([a8a263d](https://github.com/BriceZemba/carryover/commit/a8a263d)). The test from the prompt is `test_gameplan_figures_are_all_reused_in_their_linked_section`, and it still runs on every push.
+
+**What the review changed** the same afternoon ([a58be5a](https://github.com/BriceZemba/carryover/commit/a58be5a)): no line may rest on a handful of rounds, and the wording got shorter.
+
+![The Game plan block on a report: five lines, each with its counts and a link to the section that proves it](docs/images/game_plan_block.png)
+
+*The block today, on the report of Cloud9 GC attacking Lotus ([open it](https://carryover-ten.vercel.app/r/team-3429-lotus-attack.html)).*
+
+Why it worked: the prompt said what the page may **not** do, and turned that into a test.
 
 ## Start with tests, then hand over the code
 
@@ -49,7 +76,7 @@ In its first ten tasks, Junie only wrote tests for code it had not written. It p
   A test from that task showed that the report ordered agents using set-ups it had already dropped from the page ([7832e6e](https://github.com/BriceZemba/carryover/commit/7832e6e)). A test from the day before had found a legend with no explanation on hover.
 - **It protected the code from later changes.** A new field in one class broke two of Junie's tests at once. The source was fixed and the tests were left alone.
 
-From 16 December, Junie wrote the features too: the lineups, the "their own" rule, first duels, retakes, the game plan at the top of each report. The rules it follows are in [`.junie/guidelines.md`](.junie/guidelines.md): never touch the licensed data, stay inside the files the task names, end by running both test suites.
+From 16 December, Junie wrote the features too: the lineups, the "their own" rule, first duels, retakes, the site calls.
 
 ## Three things the review caught
 
