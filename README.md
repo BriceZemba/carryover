@@ -219,12 +219,35 @@ More detail: [docs/LIMITS.md](docs/LIMITS.md).
 
 ## JetBrains tools
 
-| Tool | What it did in this project | Where to see it |
-|---|---|---|
-| PyCharm | Project, interpreter and source roots; shared run configurations for every step (Build cache, Validate cache, Position accuracy, Tests, Check no data, Evaluate, Backtest roster report, Scout Cloud9 GC, Build site, Check site); commits and pushes | `.idea/runConfigurations/` |
-| Junie (JetBrains Air) | Wrote 28 of the 31 test suites (259 of the 299 tests, Python and JavaScript). From 16 December it also wrote the new features, each from a scoped task file: the chat's switch to the other side's report, the single AI assistant panel, the coach page layout, the lineups, the 'their own' rule, the label wording, the thrown utility and buy filter, the first duels and pistols, the executes and retakes, the after-plant positions, the game plan block and the site calls. It followed the Setup section in a fresh clone without the data, timed each step and rewrote what was wrong. In all, about 34 h of agent time across 27 tasks, as displayed by Junie, guided by the project rules in [`.junie/guidelines.md`](.junie/guidelines.md). The last task, the site calls, stopped after 1 h 50 min when the month's AI credits ran out; its code and tests were complete and passing. Its tests found real gaps: the key above the list had no hover explanation, and the set-up list ordered agents on spots the per-agent cap had already dropped. They also caught a source change that broke two of them | `tests/`, `web/tests/`, [AI_WORKLOG.md](AI_WORKLOG.md) |
+**27 Junie tasks · about 34 h of agent time · 259 of the 299 tests · 16 code changes in seven days**
 
-Every AI-assisted coding step, with what was kept or fixed, is logged in [AI_WORKLOG.md](AI_WORKLOG.md). What worked with Junie, what the review caught and what I would do differently: [AI_SHOWCASE.md](AI_SHOWCASE.md).
+### Junie, in JetBrains Air
+
+- **Tests first.** In its first ten tasks, Junie only wrote tests. Today 28 of the 31 test suites are its work, in Python and JavaScript.
+- **Then the features**, from 16 December, one scoped task at a time:
+
+  | For the coach | Commit |
+  |---|---|
+  | The game plan at the top of each report | [a8a263d](https://github.com/BriceZemba/carryover/commit/a8a263d) |
+  | Which site follows each signal on attack | [95fbaaf](https://github.com/BriceZemba/carryover/commit/95fbaaf) |
+  | The "their own" rule, with the league's rate on each row | [f0675ef](https://github.com/BriceZemba/carryover/commit/f0675ef) |
+  | Lineups: the throws a team repeats | [3b6b8ed](https://github.com/BriceZemba/carryover/commit/3b6b8ed) |
+  | Executes, retakes and ultimates | [2e19ce6](https://github.com/BriceZemba/carryover/commit/2e19ce6) |
+  | Positions after the plant | [6bf3030](https://github.com/BriceZemba/carryover/commit/6bf3030) |
+  | One AI assistant panel with three tabs | [5652b18](https://github.com/BriceZemba/carryover/commit/5652b18) |
+
+- **Its tests found real bugs.** One showed that the report ordered agents using set-ups it no longer displayed ([7832e6e](https://github.com/BriceZemba/carryover/commit/7832e6e)). Two others caught a later source change at once, and the source was fixed.
+- **It tested the README too.** In a fresh clone without the match data, it followed the Setup section, timed each step and rewrote what was wrong ([38fd9d8](https://github.com/BriceZemba/carryover/commit/38fd9d8)).
+- **It works under written rules:** never touch the licensed data, stay inside the files the task names, end with both test suites. They are in [`.junie/guidelines.md`](.junie/guidelines.md).
+
+### PyCharm
+
+- **One click for every step.** Ten shared run configurations build the cache, run the backtest and the tests, build the site, and check that no match data gets published ([`.idea/runConfigurations/`](.idea/runConfigurations)).
+- **Where I ran Junie, tested its work and committed it.** The Git log shows the work task by task:
+
+![PyCharm Git log: the game plan commit by Junie, followed by its review fixes](docs/images/pycharm_git_log.png)
+
+**Read more:** [what 27 Junie tasks taught me](AI_SHOWCASE.md) · [the log of every AI-assisted step](AI_WORKLOG.md)
 
 ## Setup
 
