@@ -259,6 +259,7 @@ DOC_CSS = """
 .doc table { border-collapse:collapse; width:100%; margin:12px 0; font-size:15px; }
 .doc th, .doc td { text-align:left; vertical-align:top; padding:9px 10px; border-bottom:1px solid var(--line); }
 .doc th { color:var(--ink); font-weight:600; } .doc td { color:var(--ink-2); }
+.where td ul { margin:6px 0 0; padding-left:18px; } .where td li { margin:4px 0; } .where td:first-child { color:var(--ink); font-weight:600; }
 .try { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; margin:14px 0; padding:0; list-style:none; }
 .try li { margin:0; border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
 .try a { display:block; font-weight:600; margin-bottom:4px; }
@@ -358,18 +359,43 @@ player did on their previous teams, draws it on a map, and lets the coach ask qu
 </dl>
 
 <h2>Where each judging criterion is answered</h2>
-<table>
+<p>Each link opens the evidence itself.</p>
+<table class="where">
   <tr><th>Criterion</th><th>Where to look</th></tr>
-  <tr><td>Technological implementation</td><td>The code repository: a pipeline from the official GRID feeds to 1,261 reports,
-  299 tests (259 written by Junie in PyCharm), run with a no-data check on every push. Junie also wrote the new features from
-  16 December; the AI worklog says which tool did each step.</td></tr>
-  <tr><td>Design</td><td>This site: one flow from the opponent to a printable brief, an AI assistant beside each report, filters, full-screen map, light and dark
-  themes, phone layout.</td></tr>
-  <tr><td>Potential impact</td><td>Most 2027 rosters changed players: of the eight VCT Americas partner teams, only one kept
-  its 2026 five. Try the first example above, then <a href="method.html">How the tactical numbers are made</a>.</td></tr>
-  <tr><td>Quality of the idea</td><td>Trust figures measured on real roster changes, and the split between league standards
-  and what is specific to the opponent.</td></tr>
-  <tr><td>Presentation</td><td>The demo video and the repository's README.</td></tr>
+  <tr><td>Technological implementation</td><td>A pipeline from the official GRID feeds to 1,261 reports, built in PyCharm with Junie.
+  <ul>
+    <li><a href="https://github.com/BriceZemba/carryover#how-it-works">How it works</a>: the pipeline diagram and the numbers behind it, and <a href="https://github.com/BriceZemba/carryover/tree/main/src/carryover">the code</a></li>
+    <li><a href="https://github.com/BriceZemba/carryover#jetbrains-tools">What PyCharm and Junie did</a>, and the <a href="https://github.com/BriceZemba/carryover/tree/main/.idea/runConfigurations">ten shared run configurations</a></li>
+    <li>299 tests, 259 written by Junie: <a href="https://github.com/BriceZemba/carryover/tree/main/tests">Python</a>, <a href="https://github.com/BriceZemba/carryover/tree/main/web/tests">JavaScript</a>, and
+    <a href="https://github.com/BriceZemba/carryover/actions/workflows/tests.yml">their runs on every push</a>, with the no-data check</li>
+    <li><a href="https://github.com/BriceZemba/carryover/blob/main/AI_SHOWCASE.md">The story of 27 Junie tasks</a>, and the <a href="https://github.com/BriceZemba/carryover/blob/main/AI_WORKLOG.md">AI work log</a>: which tool did each step</li>
+  </ul></td></tr>
+  <tr><td>Design</td><td>This site: one flow from the opponent to a printable brief.
+  <ul>
+    <li><a href="./#team-3429-lotus">A report on the coach page</a>: try the filters, the full-screen map, the light and dark themes and <b>Print or save PDF</b>; it also works on a phone</li>
+    <li><a href="./#roster-52324-2026-02-21-haven-agents">The AI assistant</a> beside each report (access code in the submission)</li>
+    <li><a href="https://github.com/BriceZemba/carryover#what-a-coach-gets">What a coach gets</a>, feature by feature</li>
+  </ul></td></tr>
+  <tr><td>Potential impact</td><td>Most 2027 rosters changed players: of the eight VCT Americas partner teams, only one kept its 2026 five.
+  <ul>
+    <li><a href="https://github.com/BriceZemba/carryover#why-it-matters">Why it matters</a>, and for whom</li>
+    <li><a href="r/roster-52324-2026-02-21-haven-agents.html">A new roster, read before its first match</a>, then
+    <a href="r/team-52324-haven.html">what it really played</a></li>
+    <li><a href="https://github.com/BriceZemba/carryover#what-we-measured">What we measured</a> on 35 reshuffled teams, and <a href="method.html">how the numbers are made</a></li>
+    <li><a href="https://github.com/BriceZemba/carryover#three-people-tried-it">Three people tried it</a>, a head coach among them: times, scores and criticism</li>
+  </ul></td></tr>
+  <tr><td>Quality of the idea</td><td>Scout the players, not the old team, and say how far to trust each line.
+  <ul>
+    <li><a href="https://github.com/BriceZemba/carryover#how-it-differs">How it differs</a> from about 240 public repositories of this hackathon</li>
+    <li><a href="r/roster-52324-2026-02-21-haven-agents.html#:~:text=How%20far%20to%20trust%20it">How far to trust it</a>: figures measured on real roster changes</li>
+    <li><a href="method.html#:~:text=Set-ups%2C%20the%20league%20reference">League standards or their own</a>: how the two are told apart</li>
+    <li><a href="r/team-3429-lotus-attack.html#sitecalls">Which site follows each signal</a> and <a href="r/team-53005-split.html#operator">the Operator's timing and angles</a></li>
+  </ul></td></tr>
+  <tr><td>Presentation</td><td>The problem, the product working and the results, in under three minutes.
+  <ul>
+    <li><a href="https://youtu.be/aIa3e5BOgQk">Demo video</a> (2 min 25)</li>
+    <li><a href="https://github.com/BriceZemba/carryover#readme">The repository's README</a> and the <a href="https://devpost.com/software/carryover-k2yl3v">Devpost page</a></li>
+  </ul></td></tr>
 </table>
 
 <h2>What the numbers rest on</h2>
@@ -386,14 +412,11 @@ player did on their previous teams, draws it on a map, and lets the coach ask qu
   <li>The full method: <a href="method.html">How the tactical numbers are made</a>.</li>
 </ul>
 
-<h2>Limits we state up front</h2>
+<h2>Limits</h2>
 <ul>
-  <li>The data records where an ability was cast from and where the player looked, not where it landed: thrown utility
-  is shown as lineups, a cast spot and an aim arrow, never a landing point; utility aimed on the map is left out.</li>
-  <li>Counter ideas are suggestions, not plays tested against the team.</li>
-  <li>The data ends on 3 September 2026 (UTC). Patch 13.08 (13 October 2026) then reworked Corrode and took Ascent and Split out of
-  the competitive map pool: the Corrode reports describe its old layout.</li>
-  <li>Only aggregates are shown, never individual casts; this demo is taken down after the judging period.</li>
+  <li>The data shows where an ability was cast from, not where it landed.</li>
+  <li>Counter ideas are suggestions, not tested plays.</li>
+  <li>The data ends on 3 September 2026, before the Corrode rework of patch 13.08.</li>
 </ul>
 """)
 

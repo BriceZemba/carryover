@@ -49,7 +49,7 @@ Built for the Cloud9 x JetBrains: Sky's The Limit Hackathon 2026, Category 1 (VA
 
 | Criterion | The question | Where to look |
 |---|---|---|
-| Technological Implementation | How thoroughly and skilfully does the project use JetBrains tools? Is it a working, non-trivial implementation? | [JetBrains tools](#jetbrains-tools), [How it works](#how-it-works) (pipeline diagram and the numbers behind it), the shared run configurations in `.idea/runConfigurations/`, 299 tests in `tests/` and `web/tests/`, 259 of them written by Junie, run on every push by [GitHub Actions](.github/workflows/tests.yml) with the no-data check, [AI_WORKLOG.md](AI_WORKLOG.md), and the story of the work with Junie in [AI_SHOWCASE.md](AI_SHOWCASE.md) |
+| Technological Implementation | How thoroughly and skilfully does the project use JetBrains tools? Is it a working, non-trivial implementation? | [JetBrains tools](#jetbrains-tools), [How it works](#how-it-works) (pipeline diagram and the numbers behind it), the [shared run configurations](.idea/runConfigurations), 299 tests in [`tests/`](tests) and [`web/tests/`](web/tests), 259 of them written by Junie, run on every push by [GitHub Actions](.github/workflows/tests.yml) with the no-data check, [AI_WORKLOG.md](AI_WORKLOG.md), and the story of the work with Junie in [AI_SHOWCASE.md](AI_SHOWCASE.md) |
 | Design | Is it a complete, coherent product experience, not just a technical proof of concept? | The [live demo](https://carryover-ten.vercel.app) and its [For judges](https://carryover-ten.vercel.app/judges.html) tour: one flow from finding the opponent to a printable briefing, a full-screen map, light and dark themes, works on a phone; an [AI assistant](#the-ai-assistant) that answers the coach and writes the game plan; [What a coach gets](#what-a-coach-gets) and the screenshots above |
 | Potential Impact | Is there a credible, specific case for a real problem and audience, solved as demonstrated? | [Why it matters](#why-it-matters) (40 of the 74 teams that played in 2026 took in two or more new players; 7 of the 8 Americas partner teams changed players for 2027), [What Category 1 asks, and where the report answers it](#what-category-1-asks-and-where-the-report-answers-it), [What we measured](#what-we-measured) (held-out results, backtest on 35 reshuffled teams on defense and 34 on attack, site calls checked on later matches, Cloud9 GC case), [Three people tried it](#three-people-tried-it) (timed tasks, scores and criticism) |
 | Quality of the Idea | How creative and novel is it, and how does it differ from existing concepts? | [How it differs](#how-it-differs) |
@@ -210,16 +210,12 @@ Method details: [docs/EVAL_PLAN.md](docs/EVAL_PLAN.md).
 
 ## Limits
 
-- GRID records where an ability was cast from and where the player looked, not where it landed. A set-up marks where the ability was cast from: for placed utility that is where it sits, but Razorvine, Nanoswarm, Cyber Cage, Barrier Mesh, Spycam and Chokehold are thrown or tossed, so their set-up marks the throwing spot, not the landing point; thrown utility is shown as lineups, a cast spot and an aim direction, never a landing point, and the distance of a throw is unknown. Utility aimed on the map or steered after the throw (Brimstone's and Astra's smokes, drones, Deadlock's GravNet, Sage's Slow Orb) is left out rather than drawn in the wrong place.
-- The held-out evaluation of which habits survive a move (the 37% above) was run on defense; the attack side rests on the backtest only.
-- Site calls and the other round-by-round figures are patterns in a team's own matches, not causes. Positions come from samples: 10 seconds after a plant, 26% of them are more than 5 s old, and the page says so.
-- The data ends on 3 September 2026 (UTC). Patch 13.08 (13 October 2026) then reworked Corrode and took Ascent and Split out of the competitive map pool, so the Corrode reports describe its old layout and each report shows its latest match.
-- Counter ideas are written per ability and side and filled in with the set-up's location, timing and count; each of the 32 texts was checked against public descriptions of the ability (what it does, whether it can be destroyed, who triggers it), and claims the sources disagreed on were left out. They are suggestions, not plays tested against the team.
-- The assistant runs on free AI quotas. If both providers fail, or neither gives an answer whose numbers all match the report, it says so and gives no answer. The number check catches invented figures, not a wrong reading of a correct one, so each answer cites its rows for the coach to check.
-- The composition filter is offered on team reports only: a new roster's players come from different teams, so they share no composition before their first match. Round numbers for VOD are as recorded in the official data.
-- The Operator angles come from where the shooter and the victim stood at the kill, as named locations; they do not show where the player held before contact, and on most teams the Operator is rare enough that few angles repeat.
-- 857 series of VCT Americas 2025, Masters Toronto 2025 and Game Changers 2025-2026 data; some agents have little history on some maps, and the report flags them.
-- VCT Americas 2025 movement data is sampled at 1 Hz. Positions read at an event are as accurate there as in the 5 Hz series (0.8 m median), but any future feature that follows players between events would need to treat those series separately.
+- The data shows where an ability was cast from, not where it landed.
+- Counter ideas are suggestions, not tested plays.
+- The data ends on 3 September 2026, before the Corrode rework of patch 13.08.
+- The AI assistant runs on free quotas; if it cannot answer, it says so.
+
+More detail: [docs/LIMITS.md](docs/LIMITS.md).
 
 ## JetBrains tools
 
