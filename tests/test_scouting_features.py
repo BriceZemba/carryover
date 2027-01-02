@@ -375,9 +375,9 @@ def test_coach_layout_has_persisted_howto_sticky_actions_and_phone_rules():
     page = site.index_page({})
 
     assert '<h1>Your opponent changed players? See where they will set up, and who holds the Operator.</h1>' in page
-    assert ("Pick an opponent, a side and a map: for a new roster the report is read from each player's previous teams, "
-            "with the league's usual set-ups beside it and how far to trust them.") in page
-    assert '<details class="howto" open>' in page
+    assert ("Carryover reads what each player did on their old teams, draws it on the map, "
+            "and says how far to trust it.") in page
+    assert '<details class="howto">' in page
     assert '<summary>How it works, in three steps</summary>' in page
     assert 'const HOWTO_KEY = "carryover-howto"' in page
     assert 'if (localStorage.getItem(HOWTO_KEY) === "closed") howto.open = false;' in page

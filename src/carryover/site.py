@@ -263,7 +263,12 @@ DOC_CSS = """
 .try { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; margin:14px 0; padding:0; list-style:none; }
 .try li { margin:0; border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
 .try a { display:block; font-weight:600; margin-bottom:4px; }
-@media (max-width: 640px) { .doc dl { grid-template-columns:1fr; } .doc dt { margin-top:8px; } }
+.doc .try { padding-left:0; } .jump { display:flex; flex-wrap:wrap; gap:6px 22px; }
+@media (max-width: 820px) { .top .brand span { display:none; } }
+@media (max-width: 640px) { .doc dl { grid-template-columns:1fr; } .doc dt { margin-top:8px; }
+  .where, .where tbody, .where tr, .where td { display:block; } .where tr:first-child { display:none; }
+  .where tr { padding:14px 0; border-bottom:1px solid var(--line); } .doc .where td { padding:0; border:0; }
+  .where td:first-child { font-size:17px; margin-bottom:4px; } .where td li { margin:8px 0; } }
 """
 
 
@@ -286,77 +291,11 @@ def judges_page() -> str:
     """A guided tour for judges: what to try, what each part of a report means, and where the evidence is."""
     return _doc("For judges", """
 <h1>For judges: Carryover in five minutes</h1>
-<p class="subtitle">Carryover is a scouting report for VALORANT coaches, built for Category 1 (Tactical Scouting, Utility
-Placement). It shows where an opponent sets its utility on each map and side, who holds the Operator, and, for a team that
-has just changed players, how far each habit can be trusted. Nothing to install: every page below is live.</p>
-
-<h2>In plain words</h2>
-<p>VALORANT is played five against five. Defenders hide gadgets, such as a small alarm robot, and the team that knows where they
-are can avoid them. When a team changes its players, its old matches no longer show what it will do. Carryover looks at what each
-player did on their previous teams, draws it on a map, and lets the coach ask questions about it.</p>
-
-<h2>Six things to try</h2>
-<ol class="try">
-  <li><a href="./#roster-52324-2026-02-21-haven-agents">1. A new roster: FlyQuest Red, Haven, defense</a>Built only from
-  the players' matches on their previous teams before 21 February 2026, with the agents of the roster's first match. Look
-  for Killjoy's Alarmbot at B Site, tagged <b>Their own</b>, then scroll to <b>Checked against what FlyQuest Red then
-  did</b> and <b>How far to trust it</b>.</li>
-  <li><a href="./#team-52324-haven">2. The same team, months later: FlyQuest Red, Haven, defense</a>What they really played.
-  The Alarmbot is back at B Site: open <b>Rounds to check on VOD</b> under it and find 20 July 2026, against Cloud9 GC.</li>
-  <li><a href="./#team-3429-lotus-attack">3. Which site follows: Cloud9 GC, Lotus, attack</a>Scroll to <b>What follows:
-  signals and the site</b>: with four or more attackers at C twenty seconds in, C was planted in 12 of 14 rounds. The bar counts every
-  round, the ones without a plant too, and the row says what to expect in a new match.</li>
-  <li><a href="./#team-53005-split">4. The Operator: Team Liquid Visa, Split, defense</a>Scroll to <b>Operator on
-  defense</b>: the sentence under the title says who holds it and when the kills come (first 20 s, 20 to 40 s, after
-  40 s); below are opening kills and the angles drawn as arrows between named locations.</li>
-  <li><a href="./#self-3429-haven">5. Scout Cloud9 itself: Cloud9 GC, Haven, defense</a>The same report on our own
-  matches, read as an opponent's analyst would. The higher a share, the more predictable we are; each set-up lists what an
-  opponent may try, and <b>Rounds to check on VOD</b> gives the matches and round numbers to review.</li>
-  <li><a href="./#roster-52324-2026-02-21-haven-agents">6. The AI assistant, on the first report</a>Press <b>AI assistant</b>, enter
-  the access code given in the submission, and ask <i>Where will they put the Alarmbot, and what should we do?</i> Click a number
-  beside a claim to open the row that proves it. Then try <b>Game plan</b>, and <b>Player brief</b> in another language.</li>
-</ol>
-
-<h2>How to use the coach page</h2>
-<ol>
-  <li><b>Choose the opponent.</b> <i>Established team</i> reads a team from its current lineup's matches. <i>New roster</i>
-  reads a team that changed two or more players from each player's history on their previous teams. You can also search a
-  team or a player by name in the top bar (press <kbd>/</kbd>). <i>Scout Cloud9</i> runs the same report on Cloud9's own
-  matches.</li>
-  <li><b>Choose the side and the map.</b> The red number on a map button is how many set-ups of their own the opponent has
-  there: start with the highest.</li>
-  <li><b>For a new roster</b>, the switch <i>Only the agents of their first match</i> narrows the report to those agents; the
-  trust figures change with it.</li>
-  <li><b>Narrow it down</b> with the filters above the map: player, agent, ability, the team's composition and the game
-  patch. With a composition or patch chosen, each share is recounted over those rounds only (marked with *).</li>
-  <li><b>Open Rounds to check on VOD</b> under a set-up: the latest games with it, and the round numbers, to confirm it
-  on footage before the meeting.</li>
-  <li><b>Ask the AI assistant</b> instead of reading everything. It has three tabs: <b>Ask</b> (chat), <b>Game plan</b> (staff), and
-  <b>Player brief</b> (translated for players). It uses only the report on screen, cites its rows, and an answer holding a figure
-  that is not in the report is refused.</li>
-  <li><b>Copy link</b> shares this report; <b>Print or save PDF</b> gives a two-page brief.</li>
-</ol>
-
-<h2>How to read a report</h2>
-<dl>
-  <dt>The headline</dt><dd>The set-up to prepare for first, with its numbers: how many rounds out of the rounds played with
-  that agent, and when it is set.</dd>
-  <dt>Coloured marker</dt><dd>One of the opponent's set-ups: casts of one ability within 3 m of each other. The ring around
-  it is its spread. Colour is the utility family (trap or alarm, camera or device, wall or slow).</dd>
-  <dt>Grey dashed ring</dt><dd>A league standard for the same agents that this opponent does not use.</dd>
-  <dt>Their own</dt><dd>Other teams set this ability within 6 m of the spot in under 20% of their rounds with that agent (the
-  row shows the rate): general preparation would miss it.</dd>
-  <dt>Standard</dt><dd>The opponent uses it, and so does the rest of the league.</dd>
-  <dt>89% 34/38</dt><dd>Set in 34 of the 38 rounds played on that side with that agent.</dd>
-  <dt>Buy phase, 0-20 s</dt><dd>When it is usually set, and the share of casts in that window.</dd>
-  <dt>Counter idea</dt><dd>A suggestion written for that ability and side, filled in with the set-up's place, timing and count.
-  Not a tested play, and the page says so.</dd>
-  <dt>Kills by time</dt><dd>For an Operator holder or angle: the share of kills in the first 20 s after the buy phase,
-  between 20 and 40 s, and after 40 s.</dd>
-  <dt>Operator angle</dt><dd>The shooter's named location to the victims', with kills, opening kills (first kill of the round)
-  and the median time.</dd>
-  <dt>Thin evidence</dt><dd>An agent with fewer than 3 series of history: read with care.</dd>
-</dl>
+<p class="subtitle">In VALORANT, defenders hide gadgets, such as a small alarm robot, and the team that knows where they are can avoid
+them. When a team changes its players, its old matches no longer show what it will do. Carryover looks at what each player did on
+their old teams, draws it on the map, and lets the coach ask questions about it. Nothing to install.</p>
+<p class="jump"><a href="https://youtu.be/aIa3e5BOgQk"><b>Watch the video</b></a> <a href="./"><b>Open the live site</b></a>
+<a href="#try"><b>Six things to try</b></a></p>
 
 <h2>Where each judging criterion is answered</h2>
 <p>Each link opens the evidence itself.</p>
@@ -397,6 +336,69 @@ player did on their previous teams, draws it on a map, and lets the coach ask qu
     <li><a href="https://github.com/BriceZemba/carryover#readme">The repository's README</a> and the <a href="https://devpost.com/software/carryover-k2yl3v">Devpost page</a></li>
   </ul></td></tr>
 </table>
+
+<h2 id="try">Six things to try</h2>
+<ol class="try">
+  <li><a href="./#roster-52324-2026-02-21-haven-agents">1. A new roster: FlyQuest Red, Haven, defense</a>Built only from
+  the players' matches on their previous teams before 21 February 2026, with the agents of the roster's first match. Look
+  for Killjoy's Alarmbot at B Site, tagged <b>Their own</b>, then scroll to <b>Checked against what FlyQuest Red then
+  did</b> and <b>How far to trust it</b>.</li>
+  <li><a href="./#team-52324-haven">2. The same team, months later: FlyQuest Red, Haven, defense</a>What they really played.
+  The Alarmbot is back at B Site: open <b>Rounds to check on VOD</b> under it and find 20 July 2026, against Cloud9 GC.</li>
+  <li><a href="./#team-3429-lotus-attack">3. Which site follows: Cloud9 GC, Lotus, attack</a>Scroll to <b>What follows:
+  signals and the site</b>: with four or more attackers at C twenty seconds in, C was planted in 12 of 14 rounds. The bar counts every
+  round, the ones without a plant too, and the row says what to expect in a new match.</li>
+  <li><a href="./#team-53005-split">4. The Operator: Team Liquid Visa, Split, defense</a>Scroll to <b>Operator on
+  defense</b>: the sentence under the title says who holds it and when the kills come (first 20 s, 20 to 40 s, after
+  40 s); below are opening kills and the angles drawn as arrows between named locations.</li>
+  <li><a href="./#self-3429-haven">5. Scout Cloud9 itself: Cloud9 GC, Haven, defense</a>The same report on our own
+  matches, read as an opponent's analyst would. The higher a share, the more predictable we are; each set-up lists what an
+  opponent may try, and <b>Rounds to check on VOD</b> gives the matches and round numbers to review.</li>
+  <li><a href="./#roster-52324-2026-02-21-haven-agents">6. The AI assistant, on the first report</a>Press <b>AI assistant</b>, enter
+  the access code given in the submission, and ask <i>Where will they put the Alarmbot, and what should we do?</i> Click a number
+  beside a claim to open the row that proves it. Then try <b>Game plan</b>, and <b>Player brief</b> in another language.</li>
+</ol>
+
+<h2>How to use the coach page</h2>
+<ol>
+  <li><b>Choose the opponent.</b> <i>Established team</i> reads a team from its current lineup's matches. <i>New roster</i>
+  reads a team that changed two or more players from each player's history on their previous teams. You can also search a
+  team or a player by name in the top bar (press <kbd>/</kbd>). <i>Scout Cloud9</i> runs the same report on Cloud9's own
+  matches.</li>
+  <li><b>Choose the side and the map.</b> The red number on a map button is how many set-ups of their own the opponent has
+  there: start with the highest.</li>
+  <li><b>For a new roster</b>, the switch <i>Only the agents of their first match</i> narrows the report to those agents; the
+  trust figures change with it.</li>
+  <li><b>Narrow it down</b> with the filters above the map: player, agent, ability, the team's composition and the game
+  patch. With a composition or patch chosen, each share is recounted over those rounds only (marked with *).</li>
+  <li><b>Open Rounds to check on VOD</b> under a set-up: the latest games with it, and the round numbers, to confirm it
+  on footage before the meeting.</li>
+  <li><b>Ask the AI assistant</b> instead of reading everything. It has three tabs: <b>Ask</b> (chat), <b>Game plan</b> (staff), and
+  <b>Player brief</b> (translated for players). It uses only the report on screen, cites its rows, and an answer holding a figure
+  that is not in the report is refused.</li>
+  <li><b>Copy link</b> shares this report; <b>Print or save PDF</b> gives a printable version, main points on page one.</li>
+</ol>
+
+<h2>How to read a report</h2>
+<dl>
+  <dt>The headline</dt><dd>The set-up to prepare for first, with its numbers: how many rounds out of the rounds played with
+  that agent, and when it is set.</dd>
+  <dt>Coloured marker</dt><dd>One of the opponent's set-ups: casts of one ability within 3 m of each other. The ring around
+  it is its spread. Colour is the utility family (trap or alarm, camera or device, wall or slow).</dd>
+  <dt>Grey dashed ring</dt><dd>A league standard for the same agents that this opponent does not use.</dd>
+  <dt>Their own</dt><dd>Other teams set this ability within 6 m of the spot in under 20% of their rounds with that agent (the
+  row shows the rate): general preparation would miss it.</dd>
+  <dt>Standard</dt><dd>The opponent uses it, and so does the rest of the league.</dd>
+  <dt>89% 34/38</dt><dd>Set in 34 of the 38 rounds played on that side with that agent.</dd>
+  <dt>Buy phase, 0-20 s</dt><dd>When it is usually set, and the share of casts in that window.</dd>
+  <dt>Counter idea</dt><dd>A suggestion written for that ability and side, filled in with the set-up's place, timing and count.
+  Not a tested play, and the page says so.</dd>
+  <dt>Kills by time</dt><dd>For an Operator holder or angle: the share of kills in the first 20 s after the buy phase,
+  between 20 and 40 s, and after 40 s.</dd>
+  <dt>Operator angle</dt><dd>The shooter's named location to the victims', with kills, opening kills (first kill of the round)
+  and the median time.</dd>
+  <dt>Thin evidence</dt><dd>An agent with fewer than 3 series of history: read with care.</dd>
+</dl>
 
 <h2>What the numbers rest on</h2>
 <ul>
@@ -527,6 +529,26 @@ button, select, input { font:inherit; color:inherit; }
 .intro { padding-top:clamp(28px,4vw,52px); }
 h1 { font:600 clamp(32px,4.6vw,52px)/1.05 var(--head); letter-spacing:-.025em; margin:0; max-width:18em; }
 .intro h1 { font-size:clamp(32px,3.1vw,42px); max-width:26em; }
+.hero { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:28px 44px; align-items:center; margin:0 0 26px; }
+.hero .lede { font-size:19px; margin:16px 0 22px; }
+.cta { display:flex; flex-wrap:wrap; gap:10px; }
+.cta .go { min-height:48px; padding:0 20px; border:0; border-radius:7px; background:#c4170d; color:#fff; font-weight:600; cursor:pointer; }
+.cta .go:hover { background:#a8130b; } .cta .copy { min-height:48px; display:inline-flex; align-items:center; color:var(--ink); text-decoration:none; }
+.cta .copy[hidden] { display:none; } .cta .copy:hover { background:var(--steel-2); }
+.proof { margin:0; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:var(--steel); }
+.proof svg { display:block; width:100%; background:#101316; }
+.proof .pl { font:600 4.500px var(--body); fill:#b9c1c9; } .proof .pb { font:600 6px var(--body); fill:#fff; paint-order:stroke; stroke:#101316; stroke-width:1.600px; }
+.pulse { fill:none; stroke:#ff5c50; stroke-width:1.200; transform-box:fill-box; transform-origin:center; animation:pulse 2s ease-out infinite; }
+@keyframes pulse { from { transform:scale(.9); opacity:1; } to { transform:scale(1.9); opacity:0; } }
+@media (prefers-reduced-motion:reduce) { .pulse { animation:none; } }
+.proof figcaption { padding:14px 18px 16px; } .proof p { margin:0; } .ptitle { font-weight:600; }
+.prow { display:grid; grid-template-columns:172px minmax(0,1fr) auto; gap:12px; align-items:center; margin-top:8px; font-size:15px; color:var(--ink-2); }
+.prow i { height:10px; border-radius:5px; background:var(--bg); overflow:hidden; } .prow i b { display:block; height:100%; background:var(--ink-3); }
+.prow strong { color:var(--ink); font-variant-numeric:tabular-nums; } .prow.hot i b { background:var(--alarm); }
+.proof .pnote { margin-top:12px; font-size:14px; color:var(--ink-2); }
+@media (max-width:900px) { .hero { grid-template-columns:minmax(0,1fr); } .hero .lede { font-size:17px; margin:12px 0 16px; } .intro .hero h1 { font-size:28px; } }
+@media (max-width:480px) { .prow { grid-template-columns:minmax(0,1fr) auto; } .prow i { grid-column:1 / -1; grid-row:2; }
+  .cta .copy, .cta .go { flex:1 1 auto; justify-content:center; padding:0 12px; } }
 .lede { color:var(--ink-2); font-size:17px; margin:14px 0 26px; max-width:68ch; }
 .howto { margin:0 0 22px; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
 .howto summary { padding:10px 0; color:var(--ink-2); font-weight:600; cursor:pointer; }
@@ -553,6 +575,8 @@ h1 { font:600 clamp(32px,4.6vw,52px)/1.05 var(--head); letter-spacing:-.025em; m
 @media (max-width:480px) { .seg button { flex:1 1 auto; padding:4px 6px; font-size:14px; line-height:1.2; white-space:normal; } }
 select { width:100%; min-height:48px; font-size:16px; color:var(--ink); background:var(--bg); border:1px solid var(--line);
   border-radius:7px; padding:0 12px; }
+@media (max-width:480px) { select { padding:0 4px; letter-spacing:-.01em; } }
+@media screen { h1, p, li, small, .below { text-wrap:pretty; } }
 .maps { display:flex; flex-wrap:wrap; gap:6px; }
 .maps button { min-height:46px; padding:0 14px; border:1px solid var(--line); border-radius:7px; background:var(--bg); cursor:pointer;
   font-weight:500; }
@@ -697,9 +721,36 @@ footer p { margin:0 0 10px; max-width:95ch; } footer b { color:var(--ink); }
   <kbd aria-hidden="true">/</kbd><ul class="results" id="results" role="listbox" hidden></ul></div>
 <div class="tools">__THEMETOGGLE__<a href="judges.html">For judges</a><a href="method.html">How the tactical numbers are made</a></div></header>
 <section class="wrap intro">
-  <h1>Your opponent changed players? See where they will set up, and who holds the Operator.</h1>
-  <p class="lede">Pick an opponent, a side and a map: for a new roster the report is read from each player's previous teams, with the league's usual set-ups beside it and how far to trust them.</p>
-  <details class="howto" open>
+  <div class="hero">
+    <div>
+      <h1>Your opponent changed players? See where they will set up, and who holds the Operator.</h1>
+      <p class="lede">Carryover reads what each player did on their old teams, draws it on the map, and says how far to trust it.</p>
+      <div class="cta">
+        <button type="button" class="go" id="heroopen">Open the example report</button>
+        <button type="button" class="copy" id="heroask" hidden>Ask the AI assistant</button>
+        <a class="copy" href="judges.html">Tour for judges</a>
+      </div>
+    </div>
+    <figure class="proof">
+      <svg viewBox="48 76 152 78" role="img" aria-label="Map of Haven: the spot at B Site where Jazzyk1ns sets Killjoy's Alarmbot">
+        <image href="floors/haven.png" x="14" y="19" width="237" height="220"/>
+        <text class="pl" x="88" y="137">B Site</text><text class="pl" x="128" y="99">A Sewer</text>
+        <circle class="pulse" cx="110" cy="121.5" r="9"/><circle cx="110" cy="121.5" r="8" fill="#e8251a"/>
+        <g transform="translate(104.300 115) scale(.19)"><path d="M30 4v9" stroke="#fff" stroke-width="4"/><circle cx="30" cy="5" r="4.500" fill="#fff"/>
+          <rect x="9" y="13" width="42" height="29" rx="11" fill="#fff"/><rect x="15" y="20" width="30" height="14" rx="7" fill="#14181c"/>
+          <path d="M16 44l-6 10M30 44v10M44 44l6 10" stroke="#fff" stroke-width="5" stroke-linecap="round"/></g>
+        <text class="pb" x="122" y="120">Killjoy's Alarmbot,</text><text class="pb" x="122" y="127.500">a hidden alarm robot</text>
+      </svg>
+      <figcaption>
+        <p class="ptitle">A real example: Jazzyk1ns of FlyQuest Red, on Haven</p>
+        <div class="prow"><span>Old team, in 2025</span><i><b style="width:32%"></b></i><strong>14 of 44 rounds</strong></div>
+        <div class="prow hot"><span>New team, July 2026</span><i><b style="width:92%"></b></i><strong>11 of 12 rounds</strong></div>
+        <p class="pnote">The report names this spot from matches played before the new team's first one. Over 35 new line-ups, 78% of such calls on defense came true
+          once their agents were known (other teams at the same spots: 45%).</p>
+      </figcaption>
+    </figure>
+  </div>
+  <details class="howto">
   <summary>How it works, in three steps</summary>
   <ol class="steps" aria-label="How it works">
     <li><b>Choose the opponent</b><span>A new roster is read from each player's past teams; an established team from its own
@@ -1427,11 +1478,19 @@ window.addEventListener("afterprint", () => {
 });
 fetch("api/ask").then(r => r.ok ? r.json() : {}).then(d => {
   if (d.enabled) $("#askbar").hidden = false;
+  $("#heroask").hidden = $("#askbar").hidden;
 }).catch(() => {});
 state = fromSlug(location.hash.slice(1)) || fromSlug(MENU.case) || {mode:"roster", who:null, side:"defense", map:null, agents:true};
 if (!state.who) state.who = options()[0][0];
 selectAiTab(activeAiTab);
 load(Boolean(location.hash.slice(1)));
+const linked = Boolean(fromSlug(location.hash.slice(1)));
+if (linked) $(".picker").scrollIntoView({block: "start"});
+$("#heroopen").addEventListener("click", () => {
+  const s = fromSlug(MENU.case); if (s) { state = s; load(); }
+  $(".reportarea").scrollIntoView({behavior: "smooth", block: "start"});
+});
+$("#heroask").addEventListener("click", () => askToggle(true));
 // A copied report link pasted into this same tab changes only the address: open that report.
 addEventListener("hashchange", () => { const s = fromSlug(location.hash.slice(1)); if (s) { state = s; load(); } });
 </script>

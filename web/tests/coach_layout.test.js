@@ -30,7 +30,8 @@ function makeHowto(saved) {
   }, localStorage);
 }
 
-test("how-to details start open, and closing or choosing persists the closed state", () => {
+test("how-to details are closed on the page, and closing or choosing persists the closed state", () => {
+  assert.match(site, /<details class="howto">/);
   const firstVisit = makeHowto(null);
   assert.equal(firstVisit.howto.open, true);
   firstVisit.closeHowto();
